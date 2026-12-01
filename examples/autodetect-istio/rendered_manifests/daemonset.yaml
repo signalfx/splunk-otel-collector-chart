@@ -32,7 +32,7 @@ spec:
         release: default
         sidecar.istio.io/inject: "false"
       annotations:
-        checksum/config: fad382e9cf5a49a38bac2b7af261fd822aac46be2a17df4dfd87a238477bb796
+        checksum/config: 8b180d671eafea11415b3f87b6fec0b30bc9fc9aae11073580622a8a4c50fa52
         kubectl.kubernetes.io/default-container: otel-collector
     spec:
       hostNetwork: true

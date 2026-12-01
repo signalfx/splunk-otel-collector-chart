@@ -79,7 +79,7 @@ resources:
                     service.instance.id/exists: true
                     service.name: kubernetes-apiserver
                     url.scheme: https
-              name: apiserver_storage_objects
+              name: apiserver_resource_objects
               type: gauge
             - datapoints/include:
                 - attributes:

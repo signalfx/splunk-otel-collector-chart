@@ -30,7 +30,7 @@ spec:
         component: otel-k8s-cluster-receiver
         release: default
       annotations:
-        checksum/config: be936238a982e8e06a7a99b6fa5be1f4c1ece8b025085bfe73d49fc1a5f8a721
+        checksum/config: 04971df0310ccc9353fab46ee03458651189e7690dfecfd0e580b086c6ceef5e
     spec:
       serviceAccountName: default-splunk-otel-collector
       nodeSelector:
