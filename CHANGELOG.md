@@ -4,6 +4,14 @@
 <!-- For unreleased changes, see entries in .chloggen -->
 <!-- next version -->
 
+## [0.166.0] - 2026-12-04
+
+This Splunk OpenTelemetry Collector for Kubernetes release adopts the [Splunk OpenTelemetry Collector v0.166.0](https://github.com/signalfx/splunk-otel-collector/releases/tag/v0.166.0).
+
+### 💡 Enhancements 💡
+
+- `chart`: Bump obi to 0.16.5 in helm-charts/splunk-otel-collector/Chart.yaml ([#2741](https://github.com/signalfx/splunk-otel-collector-chart/pull/2741))
+
 ## [0.165.0] - 2026-11-19
 
 This Splunk OpenTelemetry Collector for Kubernetes release adopts the [Splunk OpenTelemetry Collector v0.165.1](https://github.com/signalfx/splunk-otel-collector/releases/tag/v0.165.1).
