@@ -7,13 +7,13 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: splunk-otel-collector
-    helm.sh/chart: splunk-otel-collector-0.165.0
+    helm.sh/chart: splunk-otel-collector-0.166.0
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/instance: default
-    app.kubernetes.io/version: "0.165.1"
+    app.kubernetes.io/version: "0.166.0"
     app: splunk-otel-collector
     component: otel-collector-agent
-    chart: splunk-otel-collector-0.165.0
+    chart: splunk-otel-collector-0.166.0
     release: default
 spec:
   updateStrategy:
@@ -31,7 +31,7 @@ spec:
         component: otel-collector-agent
         release: default
       annotations:
-        checksum/config: e256d536d36eee4f6eb46869b2dd3f50a0c4ea9d505b11fd496a61752f263d82
+        checksum/config: 099a77b5d6cbb7e37c9b11de85fd7c917d103f9386fac33b7d1c5f2285e9d0a9
         kubectl.kubernetes.io/default-container: otel-collector
     spec:
       dnsPolicy: ClusterFirstWithHostNet
@@ -81,7 +81,7 @@ spec:
           containerPort: 9411
           hostPort: 9411
           protocol: TCP
-        image: quay.io/signalfx/splunk-otel-collector:0.165.1
+        image: quay.io/signalfx/splunk-otel-collector:0.166.0
         imagePullPolicy: IfNotPresent
         securityContext:
           windowsOptions:

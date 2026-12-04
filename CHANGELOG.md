@@ -4,6 +4,21 @@
 <!-- For unreleased changes, see entries in .chloggen -->
 <!-- next version -->
 
+## [0.166.0] - 2026-12-04
+
+This Splunk OpenTelemetry Collector for Kubernetes release adopts the [Splunk OpenTelemetry Collector v0.166.0](https://github.com/signalfx/splunk-otel-collector/releases/tag/v0.166.0).
+
+### 🛑 Breaking changes 🛑
+
+- `agent`: Collect `apiserver_resource_objects` metrics from the API server alongside the deprecated `apiserver_storage_objects`, which is disabled by default in Kubernetes 1.37. ([#2747](https://github.com/signalfx/splunk-otel-collector-chart/pull/2747))
+- `operator`: Update the .NET auto-instrumentation image to v1.18.0 and support Linux arm64. ([#2735](https://github.com/signalfx/splunk-otel-collector-chart/pull/2735))
+  The v1.18.0 image drops support for .NET 8 and .NET 9.
+
+### 💡 Enhancements 💡
+
+- `chart`: Bump TargetAllocator to 0.164.0 in helm-charts/splunk-otel-collector/Chart.yaml ([#2740](https://github.com/signalfx/splunk-otel-collector-chart/pull/2740))
+- `chart`: Bump obi to 0.16.5 in helm-charts/splunk-otel-collector/Chart.yaml ([#2741](https://github.com/signalfx/splunk-otel-collector-chart/pull/2741))
+
 ## [0.165.0] - 2026-11-19
 
 This Splunk OpenTelemetry Collector for Kubernetes release adopts the [Splunk OpenTelemetry Collector v0.165.1](https://github.com/signalfx/splunk-otel-collector/releases/tag/v0.165.1).
