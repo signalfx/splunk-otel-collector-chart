@@ -6,7 +6,7 @@ metadata:
   name: default-obi
   namespace: default
   labels:
-    helm.sh/chart: obi-0.16.5
+    helm.sh/chart: obi-0.16.7
     app.kubernetes.io/name: obi
     app.kubernetes.io/instance: default
     app.kubernetes.io/version: "v1.0.0"
@@ -23,10 +23,10 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 59ba1fd340ecb0d6b7969a6dda8dc979ffe071187855cd52e238ec5d0356ce6f
+        checksum/config: 514d370a3d320263ad7aaefcc3f5edc35c2c3c67d6cf4ee7679d0e1f1515f62f
         
       labels:
-        helm.sh/chart: obi-0.16.5
+        helm.sh/chart: obi-0.16.7
         app.kubernetes.io/name: obi
         app.kubernetes.io/instance: default
         app.kubernetes.io/version: "v1.0.0"
