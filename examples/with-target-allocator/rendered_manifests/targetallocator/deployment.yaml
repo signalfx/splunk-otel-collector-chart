@@ -6,10 +6,10 @@ metadata:
   namespace: default
   name: default-targetallocator-ta
   labels:
-    helm.sh/chart: targetallocator-0.164.0
+    helm.sh/chart: targetallocator-0.165.0
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: opentelemetry-target-allocator
-    app.kubernetes.io/version: "0.164.0"
+    app.kubernetes.io/version: "0.165.0"
     app.kubernetes.io/name: targetallocator
     app.kubernetes.io/instance: default
 spec:
@@ -21,12 +21,12 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 22bd740692623024ee093bd44cc27c3cfebfedf051a0eb8d68b9cfba2bef2860
+        checksum/config: ea5e08925b186a14c3a9dc309172e49f19a3fea8292681581b9c4e8300ac2e37
       labels:
-        helm.sh/chart: targetallocator-0.164.0
+        helm.sh/chart: targetallocator-0.165.0
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/part-of: opentelemetry-target-allocator
-        app.kubernetes.io/version: "0.164.0"
+        app.kubernetes.io/version: "0.165.0"
         app.kubernetes.io/name: targetallocator
         app.kubernetes.io/instance: default
     spec:
@@ -36,7 +36,7 @@ spec:
         kubernetes.io/os: linux
       containers:
         - name: targetallocator
-          image: ghcr.io/open-telemetry/opentelemetry-operator/target-allocator:0.164.0
+          image: ghcr.io/open-telemetry/opentelemetry-operator/target-allocator:0.165.0
           ports:
             - containerPort: 8080
               name: http-port
