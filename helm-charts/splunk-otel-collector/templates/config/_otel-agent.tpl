@@ -809,6 +809,7 @@ processors:
 
   {{- if $enrichProfilingMetrics }}
   {{- include "splunk-otel-collector.profilingMetricsProcessor" . | nindent 2 }}
+  {{- include "splunk-otel-collector.profilingMetricsK8sAttributes" . | nindent 2 }}
   {{- end }}
 
   {{- if (eq (include "splunk-otel-collector.platformMetricsEnabled" $) "true") }}
@@ -1323,6 +1324,7 @@ service:
         - kubelet_stats
         {{- if $enrichProfilingMetrics }}
         - forward/profiling_metrics
+        - routing/profiling_metrics
         {{- else }}
         - otlp
         {{- end }}

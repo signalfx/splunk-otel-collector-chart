@@ -24,14 +24,26 @@ CASES = {
     # A buffered point from the old run keeps its ID even when the new run reuses zero.
     "replacement": ("new-id", None, "new-id", None),
     "delayed-before-reset": ("old-id", None, "old-id", None),
-    "unknown-run-with-reset-count": (None, None, None, None),
+    "unknown-run-with-reset-count": (None, None, "lookup-id", None),
     "conflicting-point-id": ("new-id", "conflict", "new-id", None),
     "duplicate-point-id": ("new-id", "new-id", "new-id", None),
     "point-only-id": (None, "point-id", None, "point-id"),
     "empty-resource-with-point-id": ("", "point-id", None, "point-id"),
     "numeric-resource-with-point-id": (42, "point-id", None, "point-id"),
-    "numeric-point-id": (None, 42, None, None),
-    "empty-point-id": (None, "", None, None),
+    "numeric-point-id": (None, 42, "lookup-id", None),
+    "empty-point-id": (None, "", "lookup-id", None),
+    "missing-pod-uid": (None, None, None, None),
+    "numeric-pod-uid": (None, None, None, None),
+    "missing-container-name": (None, None, None, None),
+    "empty-container-name": (None, None, None, None),
+    "mixed-known": (None, "point-id", None, "point-id"),
+    "mixed-missing": (None, None, "lookup-id", None),
+}
+IDENTITY_OVERRIDES = {
+    "missing-pod-uid": {"k8s.pod.uid": None},
+    "numeric-pod-uid": {"k8s.pod.uid": 42},
+    "missing-container-name": {"k8s.container.name": None},
+    "empty-container-name": {"k8s.container.name": ""},
 }
 
 
@@ -43,13 +55,19 @@ def attributes(values):
 
 
 def input_metrics():
-    return {"resourceMetrics": [
-        {"resource": {"attributes": attributes({**IDENTITY, "test.case": name, "container.id": resource_id})},
-         "scopeMetrics": [{"metrics": [{"name": "jvm.memory.used", "gauge": {"dataPoints": [
-             {"asInt": "1", "timeUnixNano": str(time.time_ns()), "attributes": attributes({"container.id": point_id})}
-         ]}}]}]}
-        for name, (resource_id, point_id, _, _) in CASES.items()
-    ]}
+    resources = []
+    for name, (resource_id, point_id, _, _) in CASES.items():
+        point = {"asInt": "1", "timeUnixNano": str(time.time_ns()),
+                 "attributes": attributes({"test.case": name, "container.id": point_id})}
+        if name == "mixed-missing":
+            resources[-1]["scopeMetrics"][0]["metrics"][0]["gauge"]["dataPoints"].append(point)
+            continue
+        labels = {**IDENTITY, **IDENTITY_OVERRIDES.get(name, {}), "container.id": resource_id}
+        resources.append({
+            "resource": {"attributes": attributes(labels)},
+            "scopeMetrics": [{"metrics": [{"name": "jvm.memory.used", "gauge": {"dataPoints": [point]}}]}],
+        })
+    return {"resourceMetrics": resources}
 
 
 def rendered_config(mode):
@@ -74,21 +92,27 @@ def check(mode, collector, directory):
         port = sock.getsockname()[1]
 
     output = directory / f"{mode}.jsonl"
-    intake = rendered["service"]["pipelines"]["metrics/profiling_ingest"]
-    destination = "forward/profiling_metrics"
-    metrics = rendered["service"]["pipelines"]["metrics"]
-    assert destination in metrics["receivers"]
+    pipelines = rendered["service"]["pipelines"]
+    intake = pipelines["metrics/profiling_ingest"]
+    lookup = {**pipelines["metrics/profiling_lookup"], "processors": ["resource/test_lookup"]}
+    receivers = [name for name in pipelines["metrics"]["receivers"] if name in rendered["connectors"]]
     # Include the downstream resource processors that can modify the sender's attributes.
-    resource_processors = [name for name in metrics["processors"] if name.split("/")[0] == "resource"]
+    resource_processors = [name for name in pipelines["metrics"]["processors"] if name.split("/")[0] == "resource"]
+    processors = {name: rendered["processors"][name] for name in intake["processors"] + resource_processors}
+    # Stand in for a successful Kubernetes match. Kind coverage exercises the real processor.
+    processors["resource/test_lookup"] = {"attributes": [
+        {"action": "insert", "key": "container.id", "value": "lookup-id"},
+    ]}
     config = directory / f"{mode}.json"
     config.write_text(json.dumps({
         "receivers": {"otlp": {"protocols": {"http": {"endpoint": f"127.0.0.1:{port}"}}}},
-        "processors": {name: rendered["processors"][name] for name in intake["processors"] + resource_processors},
+        "processors": processors,
         "exporters": {"file": {"path": str(output), "flush_interval": "100ms"}},
-        "connectors": {destination: rendered["connectors"][destination]},
+        "connectors": {name: rendered["connectors"][name] for name in receivers},
         "service": {"pipelines": {
             "metrics/profiling_ingest": intake,
-            "metrics": {"receivers": [destination], "processors": resource_processors, "exporters": ["file"]},
+            "metrics/profiling_lookup": lookup,
+            "metrics": {"receivers": receivers, "processors": resource_processors, "exporters": ["file"]},
         }},
     }))
     request = Request(
@@ -125,10 +149,11 @@ def check(mode, collector, directory):
         for resource in json.loads(line)["resourceMetrics"]:
             resource_attributes = read_attributes(resource["resource"])
             assert resource_attributes["test.custom"] == "preserved"
-            point = resource["scopeMetrics"][0]["metrics"][0]["gauge"]["dataPoints"][0]
-            name = resource_attributes["test.case"]
-            assert name not in received, (mode, name)
-            received[name] = (resource_attributes.get("container.id"), read_attributes(point).get("container.id"))
+            for point in resource["scopeMetrics"][0]["metrics"][0]["gauge"]["dataPoints"]:
+                point_attributes = read_attributes(point)
+                name = point_attributes["test.case"]
+                assert name not in received, (mode, name)
+                received[name] = (resource_attributes.get("container.id"), point_attributes.get("container.id"))
     assert received == {name: expected[2:] for name, expected in CASES.items()}, (mode, received)
     print(f"{mode}: {len(received)} container ID cases passed")
 

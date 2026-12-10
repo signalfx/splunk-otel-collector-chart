@@ -302,7 +302,6 @@ k8s_attributes/metrics:
 transform/profiling_metrics:
   error_mode: ignore
   metric_statements:
-    # The restart count can reset and be reused, so only use IDs supplied by the sender.
     - context: resource
       statements:
         - 'delete_key(resource.attributes, "container.id") where not IsString(resource.attributes["container.id"]) or resource.attributes["container.id"] == ""'
@@ -312,14 +311,43 @@ transform/profiling_metrics:
         - 'delete_key(datapoint.attributes, "container.id") where resource.attributes["container.id"] != nil or not IsString(datapoint.attributes["container.id"]) or datapoint.attributes["container.id"] == ""'
 {{- end }}
 
+{{- define "splunk-otel-collector.profilingMetricsK8sAttributes" -}}
+k8s_attributes/profiling_metrics:
+  {{- if not .Values.gateway.enabled }}
+  filter:
+    node_from_env_var: K8S_NODE_NAME
+  {{- end }}
+  pod_association:
+    - sources:
+        - from: resource_attribute
+          name: k8s.pod.uid
+  extract:
+    metadata: [container.id]
+{{- end }}
+
 {{- define "splunk-otel-collector.profilingMetricsConnectors" -}}
 forward/profiling_metrics: {}
+routing/profiling_metrics:
+  default_pipelines: [metrics]
+  table:
+    # Route individual points so a sender-supplied data-point ID survives even
+    # when other points on the same resource need a Kubernetes lookup.
+    - context: datapoint
+      condition: >-
+        resource.attributes["container.id"] == nil and datapoint.attributes["container.id"] == nil
+        and IsString(resource.attributes["k8s.pod.uid"]) and resource.attributes["k8s.pod.uid"] != ""
+        and IsString(resource.attributes["k8s.container.name"]) and resource.attributes["k8s.container.name"] != ""
+      pipelines: [metrics/profiling_lookup]
 {{- end }}
 
 {{- define "splunk-otel-collector.profilingMetricsPipelines" -}}
 metrics/profiling_ingest:
   receivers: [otlp]
   processors: [transform/profiling_metrics]
+  exporters: [routing/profiling_metrics]
+metrics/profiling_lookup:
+  receivers: [routing/profiling_metrics]
+  processors: [k8s_attributes/profiling_metrics]
   exporters: [forward/profiling_metrics]
 {{- end }}
 

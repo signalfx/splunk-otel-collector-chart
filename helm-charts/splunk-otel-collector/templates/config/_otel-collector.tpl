@@ -69,6 +69,7 @@ processors:
 
   {{- if $enrichProfilingMetrics }}
   {{- include "splunk-otel-collector.profilingMetricsProcessor" . | nindent 2 }}
+  {{- include "splunk-otel-collector.profilingMetricsK8sAttributes" . | nindent 2 }}
   {{- end }}
 
   {{- if (eq (include "splunk-otel-collector.platformMetricsEnabled" $) "true") }}
@@ -326,7 +327,7 @@ service:
     # default metrics pipeline
     metrics:
       {{- if $enrichProfilingMetrics }}
-      receivers: [forward/profiling_metrics]
+      receivers: [forward/profiling_metrics, routing/profiling_metrics]
       {{- else }}
       receivers: [otlp]
       {{- end }}
