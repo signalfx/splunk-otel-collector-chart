@@ -16,6 +16,9 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/signalfx/splunk-otel-collector-chart/functional_tests/internal"
 )
@@ -346,9 +349,25 @@ func testPythonMetrics(t *testing.T) {
 // Python does not support memory profiling option.
 
 func testJavaProfiling(t *testing.T) {
-	// The Java deployment's resource annotation supplies this ID to both signals.
-	const containerID = "kind-java-fixture"
-	t.Run("JVM metric container ID", func(t *testing.T) {
+	kubeConfig, err := clientcmd.BuildConfigFromFlags("", requireEnv(t, "KUBECONFIG"))
+	require.NoError(t, err)
+	client, err := kubernetes.NewForConfig(kubeConfig)
+	require.NoError(t, err)
+	pods, err := client.CoreV1().Pods(internal.DefaultNamespace).List(t.Context(), metav1.ListOptions{
+		LabelSelector: "app=java-test",
+	})
+	require.NoError(t, err)
+	require.Len(t, pods.Items, 1)
+	var containerID string
+	for _, status := range pods.Items[0].Status.ContainerStatuses {
+		if status.Name == "java-test" {
+			_, containerID, _ = strings.Cut(status.ContainerID, "://")
+			break
+		}
+	}
+	require.NotEmpty(t, containerID, "Kubernetes did not report a runtime ID for the Java container")
+
+	t.Run("JVM metric container ID from Kubernetes", func(t *testing.T) {
 		require.Eventuallyf(t, func() bool {
 			return hasJavaMetricContainerID(containerID)
 		}, 3*time.Minute, 5*time.Second, "no java-test jvm.memory.used point with container.id %q", containerID)

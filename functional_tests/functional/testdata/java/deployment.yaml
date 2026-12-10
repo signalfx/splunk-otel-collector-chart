@@ -14,13 +14,15 @@ spec:
         app: java-test
       annotations:
         instrumentation.opentelemetry.io/inject-java: "true"
-        # Stand in for the sender-supplied ID a separately managed runtime injector sets.
-        resource.opentelemetry.io/container.id: "kind-java-fixture"
     spec:
       automountServiceAccountToken: false
       containers:
         - image: java_test:latest
           name: java-test
           imagePullPolicy: IfNotPresent
+          env:
+            # Exercise the Collector lookup even when Java can detect its runtime ID.
+            - name: OTEL_RESOURCE_DISABLED_KEYS
+              value: process.executable.path,process.command_args,container.id
       nodeSelector:
         kubernetes.io/os: "linux"

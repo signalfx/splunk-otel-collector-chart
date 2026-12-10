@@ -18,6 +18,50 @@ tests:
       - equal:
           path: metadata.annotations["meta.helm.sh/release-name"]
           value: test-release
+      - notMatchRegex:
+          path: spec.java.env[?(@.name == "OTEL_RESOURCE_ATTRIBUTES")].value
+          pattern: 'k8s\.pod\.uid='
+
+  - it: injects the pod UID through the Downward API for Java profiling metrics
+    values:
+      - ./values/instrumentation_method_resource.yaml
+    template: operator/instrumentation.yaml
+    set:
+      splunkObservability.profilingEnabled: true
+      splunkObservability.profilingMetricsContainerIdEnabled: true
+    asserts:
+      - contains:
+          path: spec.java.env
+          content:
+            name: SPLUNK_OTEL_POD_UID
+            valueFrom:
+              fieldRef:
+                apiVersion: v1
+                fieldPath: metadata.uid
+      - matchRegex:
+          path: spec.java.env[?(@.name == "OTEL_RESOURCE_ATTRIBUTES")].value
+          pattern: '(^|,)k8s\.pod\.uid=\$\(SPLUNK_OTEL_POD_UID\)(,|$)'
+      - notMatchRegex:
+          path: spec.nodejs.env[?(@.name == "OTEL_RESOURCE_ATTRIBUTES")].value
+          pattern: 'k8s\.pod\.uid='
+
+  - it: preserves a Java pod UID already configured in the resource attributes
+    values:
+      - ./values/instrumentation_method_resource.yaml
+    template: operator/instrumentation.yaml
+    set:
+      splunkObservability.profilingEnabled: true
+      splunkObservability.profilingMetricsContainerIdEnabled: true
+      instrumentation.spec.java.env:
+        - name: OTEL_RESOURCE_ATTRIBUTES
+          value: 'custom=value,k8s.pod.uid=custom-uid'
+    asserts:
+      - matchRegex:
+          path: spec.java.env[?(@.name == "OTEL_RESOURCE_ATTRIBUTES")].value
+          pattern: '(^|,)custom=value,k8s\.pod\.uid=custom-uid(,|$)'
+      - notMatchRegex:
+          path: spec.java.env[?(@.name == "OTEL_RESOURCE_ATTRIBUTES")].value
+          pattern: 'SPLUNK_OTEL_POD_UID'
 
   - it: does not render CR when instrumentation.enabled is false
     values:

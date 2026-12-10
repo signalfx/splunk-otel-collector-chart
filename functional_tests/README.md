@@ -99,7 +99,7 @@ After building the Helm chart dependencies, run the local OTLP regression test w
 python3 functional_tests/profiling_metrics/verify.py /path/to/otelcol
 ```
 
-The test runs the rendered agent and gateway transform, routing connector, and resource processors with synthetic inputs and a stand-in for a successful Kubernetes lookup. It checks sender ID precedence, malformed IDs, the pod UID and container name requirements, and that a static custom attribute cannot replace a sender ID. The automated Kind functional suite checks that Java JVM metrics and CPU and allocation profiling logs carry the same ID supplied by the Java test fixture.
+The test runs the rendered agent and gateway transform, routing connector, and resource processors with synthetic inputs and a stand-in for a successful Kubernetes lookup. It checks sender ID precedence, malformed IDs, the pod UID and container name requirements, and that a static custom attribute cannot replace a sender ID. In the automated Kind functional suite, the Java workload omits `container.id` from its resource attributes. The suite compares the JVM metric and CPU and allocation profiling log IDs with the running Java container's ID in Kubernetes.
 
 ### Manual Kind restart test
 
