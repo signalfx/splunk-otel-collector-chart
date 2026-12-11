@@ -505,6 +505,7 @@ receivers:
                   regex: "(apiserver_longrunning_requests|\
                     apiserver_request_duration_seconds|\
                     apiserver_storage_objects|\
+                    apiserver_resource_objects|\
                     apiserver_response_sizes|\
                     apiserver_request_total|\
                     kubernetes_build_info|\

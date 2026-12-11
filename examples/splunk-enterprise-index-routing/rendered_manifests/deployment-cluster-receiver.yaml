@@ -7,13 +7,13 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: splunk-otel-collector
-    helm.sh/chart: splunk-otel-collector-0.165.0
+    helm.sh/chart: splunk-otel-collector-0.166.0
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/instance: default
-    app.kubernetes.io/version: "0.165.1"
+    app.kubernetes.io/version: "0.166.0"
     app: splunk-otel-collector
     component: otel-k8s-cluster-receiver
-    chart: splunk-otel-collector-0.165.0
+    chart: splunk-otel-collector-0.166.0
     release: default
     app.kubernetes.io/component: otel-k8s-cluster-receiver
 spec:
@@ -30,7 +30,7 @@ spec:
         component: otel-k8s-cluster-receiver
         release: default
       annotations:
-        checksum/config: c0af7aaa3f738c33c08f481df8acc6a7b632c899e19c71515f26f855b4c33198
+        checksum/config: db95d23e6522ba47b3bc87a86bbd4138d59cfa480806ac77b951e1bf605f5d4d
     spec:
       serviceAccountName: default-splunk-otel-collector
       nodeSelector:
@@ -41,7 +41,7 @@ spec:
       - name: otel-collector
         args:
         - --config=/conf/relay.yaml
-        image: quay.io/signalfx/splunk-otel-collector:0.165.1
+        image: quay.io/signalfx/splunk-otel-collector:0.166.0
         imagePullPolicy: IfNotPresent
         env:
           - name: SPLUNK_MEMORY_TOTAL_MIB
