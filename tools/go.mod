@@ -1,6 +1,6 @@
 module tools
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/client9/misspell v0.3.4
