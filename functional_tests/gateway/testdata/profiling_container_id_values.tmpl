@@ -1,0 +1,39 @@
+clusterName: profiling-kind
+splunkObservability:
+  realm: CHANGEME
+  accessToken: CHANGEME
+  apiUrl: {{ .APIURL }}
+  ingestUrl: {{ .IngestURL }}
+  tracesEnabled: false
+  profilingEnabled: true
+  profilingMetricsContainerIdEnabled: true
+
+clusterReceiver:
+  enabled: false
+
+gateway:
+  enabled: true
+  replicaCount: 1
+  resources:
+    limits:
+      cpu: 200m
+      memory: 256Mi
+  config:
+    processors:
+      k8s_attributes:
+        pod_association:
+          - sources:
+              - from: resource_attribute
+                name: k8s.pod.ip
+    exporters:
+      splunk_hec/o11y:
+        endpoint: {{ .LogsURL }}
+
+extraAttributes:
+  custom:
+    - name: container.id
+      value: static-test-id
+  fromAnnotations:
+    - from: pod
+      key_regex: 'profiling-test\.example\.com/(.*)'
+      tag_name: '$$1'

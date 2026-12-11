@@ -101,6 +101,8 @@ python3 functional_tests/profiling_metrics/verify.py /path/to/otelcol
 
 The test runs the rendered agent and gateway transform, routing connector, and resource processors with synthetic inputs and a stand-in for a successful Kubernetes lookup. It checks sender ID precedence, malformed IDs, the pod UID and container name requirements, and which resource attributes survive the lookup. In the automated Kind suite, the Java workload sets `OTEL_RESOURCE_ATTRIBUTES` and omits `container.id`. The test checks that the JVM metric keeps the workload attribute, that the JVM metric and both profiling log types match the Kubernetes runtime ID, and that the shared processor starts one cache on the agent.
 
+The Kind `gateway` suite checks agent-to-gateway profiling with a static custom ID, an IP-based pod association override, and regex annotation mappings. It checks that a mismatched UID and an unknown container name leave the exported metric without a `container.id` dimension.
+
 ### Manual Kind restart test
 
 On Kind with containerd 2.3.1, a temporary, separately managed NRI injector supplied the runtime ID to the pinned Splunk Java agent before startup. A local Collector running the rendered metrics pipeline captured `jvm.memory.used`. The same pod kept its UID, its restart count advanced from `0` to `1`, and the exported ID matched the Kubernetes container ID on both runs. This test verified JVM metric export. Live Profiling UI correlation and production injector deployment are separate checks.

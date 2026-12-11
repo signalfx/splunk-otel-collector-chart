@@ -1209,7 +1209,11 @@ service:
         - batch
         {{- end }}
         - resource_detection
+        {{- if $preserveMetricContainerID }}
+        - resource/profiling_metrics
+        {{- else }}
         - resource
+        {{- end }}
         {{- if not .Values.gateway.enabled }}
         {{- if .Values.splunkPlatform.fieldNameConvention.renameFieldsSck }}
         - transform/logs

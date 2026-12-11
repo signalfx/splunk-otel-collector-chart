@@ -165,6 +165,8 @@ def check(mode, collector, directory):
                 point_attributes = read_attributes(point)
                 name = point_attributes["test.case"]
                 assert resource_attributes.get(SNAPSHOT_KEY) == IDENTITY_OVERRIDES.get(name, {}).get(SNAPSHOT_KEY)
+                if CASES[name][2] is None:
+                    assert "container.id" not in resource_attributes, (mode, name, resource_attributes)
                 assert name not in received, (mode, name)
                 received[name] = (resource_attributes.get("container.id"), point_attributes.get("container.id"))
     assert received == {name: expected[2:] for name, expected in CASES.items()}, (mode, received)

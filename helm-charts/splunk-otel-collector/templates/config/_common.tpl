@@ -193,9 +193,6 @@ resource_detection/k8s_cluster_name:
 Common config for K8s attributes processor adding k8s metadata to resource attributes.
 */}}
 {{- define "splunk-otel-collector.k8sAttributesProcessor" -}}
-{{- $profilingMetrics := eq (include "splunk-otel-collector.profilingMetricsEnabled" .) "true" -}}
-{{- $annotations := include "splunk-otel-collector.k8sAttributeMappings" (dict "mappings" .Values.extraAttributes.fromAnnotations "profilingMetrics" $profilingMetrics) -}}
-{{- $labels := include "splunk-otel-collector.k8sAttributeMappings" (dict "mappings" .Values.extraAttributes.fromLabels "profilingMetrics" $profilingMetrics) -}}
 k8s_attributes:
   pod_association:
     - sources:
@@ -233,26 +230,46 @@ k8s_attributes:
       - key: splunk.com/index
         tag_name: com.splunk.index
         from: pod
-      {{- with $annotations }}
-      {{- . | nindent 6 }}
+      {{- with .Values.extraAttributes.fromAnnotations }}
+      {{- toYaml . | nindent 6 }}
       {{- end }}
-    {{- with $labels }}
+    {{- with .Values.extraAttributes.fromLabels }}
     labels:
-      {{- . | nindent 6 }}
+      {{- toYaml . | nindent 6 }}
     {{- end }}
 {{- end }}
 
-{{- define "splunk-otel-collector.k8sAttributeMappings" -}}
-{{- $mappings := list -}}
-{{- range .mappings -}}
-  {{- /* Pod labels and annotations must not replace runtime identity during the shared lookup. */ -}}
-  {{- if not (and $.profilingMetrics (has (default .key .tag_name) (list "container.id" "k8s.container.restart_count"))) -}}
-    {{- $mappings = append $mappings . -}}
+{{/* Protect the shared processor's runtime identity after merging Collector config overrides. */}}
+{{- define "splunk-otel-collector.protectProfilingK8sAttributes" -}}
+{{- $processor := deepCopy (get .processors "k8s_attributes") -}}
+{{- $uidAssociation := dict "sources" (list (dict "from" "resource_attribute" "name" "k8s.pod.uid")) -}}
+{{- $associations := list $uidAssociation -}}
+{{- range $processor.pod_association -}}
+  {{- if not (deepEqual . $uidAssociation) -}}
+    {{- $associations = append $associations . -}}
   {{- end -}}
 {{- end -}}
-{{- with $mappings -}}
-{{- toYaml . -}}
+{{- $_ := set $processor "pod_association" $associations -}}
+
+{{- range $kind := list "annotations" "labels" -}}
+  {{- if and $processor.extract (hasKey $processor.extract $kind) -}}
+    {{- $mappings := list -}}
+    {{- range get $processor.extract $kind -}}
+      {{- $tag := .tag_name | default "" -}}
+      {{- if not (has $tag (list "container.id" "k8s.container.restart_count")) -}}
+        {{- /* If expansion can yield a reserved name, use the Collector's namespaced default. */ -}}
+        {{- $prefix := first (splitList "$" $tag) -}}
+        {{- if and (contains "$" $tag) (or (hasPrefix $prefix "container.id") (hasPrefix $prefix "k8s.container.restart_count")) -}}
+          {{- $mappings = append $mappings (omit . "tag_name") -}}
+        {{- else -}}
+          {{- $mappings = append $mappings . -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+    {{- $_ := set $processor.extract $kind $mappings -}}
+  {{- end -}}
 {{- end -}}
+{{- $_ := set .processors "k8s_attributes" $processor -}}
 {{- end }}
 
 {{/*
@@ -341,7 +358,7 @@ transform/profiling_restore_resource:
     - context: resource
       statements:
         # Keep the runtime ID from the shared processor and the sender's original dimensions.
-        - 'set(resource.attributes["splunk.profiling.original_resource_attributes"]["container.id"], resource.attributes["container.id"])'
+        - 'set(resource.attributes["splunk.profiling.original_resource_attributes"]["container.id"], resource.attributes["container.id"]) where IsString(resource.attributes["container.id"]) and resource.attributes["container.id"] != ""'
         - 'merge_maps(cache, resource.attributes["splunk.profiling.original_resource_attributes"], "upsert")'
         - 'set(resource.attributes, cache)'
 {{- end }}
