@@ -17,7 +17,6 @@ on:
 permissions: {}
 
 env:
-  GO_VERSION: 1.26.12
   # Make sure to exit early if cache segment download times out after 2 minutes.
   # We limit cache download as a whole to 5 minutes.
   SEGMENT_DOWNLOAD_TIMEOUT_MINS: 2
@@ -219,7 +218,6 @@ jobs:
 
       - uses: ./.github/actions/cloud-functional-test
         with:
-          go-version: ${{ env.GO_VERSION }}
           kube-test-env: ${{ matrix.kube-test-env }}
           mode: ${{ matrix.mode }}
           otelcol-image: ${{ inputs.otelcol-image }}

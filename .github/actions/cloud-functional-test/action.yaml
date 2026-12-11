@@ -3,8 +3,8 @@ description: Run install or upgrade functional tests against an existing cloud K
 
 inputs:
   go-version:
-    description: Go version to install for functional tests.
-    required: true
+    description: Optional Go version override for non-EKS tests.
+    required: false
   kube-test-env:
     description: KUBE_TEST_ENV value for functional tests.
     required: true
@@ -42,7 +42,9 @@ runs:
     - name: Set up Go
       uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6
       with:
-        go-version: ${{ inputs.go-version }}
+        # The protected EKS workflow on main can lag the checked-out test module.
+        go-version: ${{ !startsWith(inputs.kube-test-env, 'eks') && inputs.go-version || '' }}
+        go-version-file: functional_tests/go.mod
         cache-dependency-path: '**/go.sum'
 
     - name: Update dependencies
