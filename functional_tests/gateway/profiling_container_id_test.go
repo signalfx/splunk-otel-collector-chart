@@ -146,13 +146,13 @@ func Test_ProfilingContainerIDCollectorConfigurations(t *testing.T) {
 
 func assertProfilingMetric(t *testing.T, fixture profilingFixture, resource map[string]string, expectedID string) {
 	t.Helper()
-	sendProfilingTestMetric(t, fixture.client, fixture.agent, resource)
 	var attrs pcommon.Map
 	require.Eventually(t, func() bool {
+		sendProfilingTestMetric(t, fixture.client, fixture.agent, resource)
 		var found bool
-		attrs, found = profilingMetricAttrs(fixture.metrics, resource["service.name"])
+		attrs, found = profilingMetricAttrs(fixture.metrics, resource["service.name"], expectedID)
 		return found
-	}, time.Minute, time.Second, "missing JVM metric for %s", resource["service.name"])
+	}, time.Minute, time.Second, "missing JVM metric for %s with expected container ID %q", resource["service.name"], expectedID)
 	id, present := attrs.Get("container.id")
 	if expectedID == "" {
 		require.False(t, present, "no container ID should be exported on a lookup miss")
@@ -191,7 +191,7 @@ func assertPlatformSCKLog(t *testing.T, fixture profilingFixture, resource map[s
 	require.False(t, present, "the SCK export should omit the OpenTelemetry field")
 }
 
-func profilingMetricAttrs(metrics *consumertest.MetricsSink, service string) (pcommon.Map, bool) {
+func profilingMetricAttrs(metrics *consumertest.MetricsSink, service, expectedID string) (pcommon.Map, bool) {
 	for _, batch := range metrics.AllMetrics() {
 		for _, rm := range batch.ResourceMetrics().All() {
 			for _, sm := range rm.ScopeMetrics().All() {
@@ -200,8 +200,14 @@ func profilingMetricAttrs(metrics *consumertest.MetricsSink, service string) (pc
 						continue
 					}
 					for _, point := range metric.Gauge().DataPoints().All() {
-						if attrEquals(point.Attributes(), "service.name", service) {
-							return point.Attributes(), true
+						attrs := point.Attributes()
+						idMatches := attrEquals(attrs, "container.id", expectedID)
+						if expectedID == "" {
+							_, idPresent := attrs.Get("container.id")
+							idMatches = !idPresent
+						}
+						if attrEquals(attrs, "service.name", service) && idMatches {
+							return attrs, true
 						}
 					}
 				}
