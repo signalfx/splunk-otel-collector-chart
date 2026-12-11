@@ -84,6 +84,9 @@ resourceSpans:
         - key: deployment.environment.name
           value:
             stringValue: dev
+        - key: test.java.workload
+          value:
+            stringValue: custom
     scopeSpans:
       - scope:
           name: io.opentelemetry.tomcat-10.0

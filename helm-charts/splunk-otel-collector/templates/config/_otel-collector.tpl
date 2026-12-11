@@ -69,7 +69,6 @@ processors:
 
   {{- if $enrichProfilingMetrics }}
   {{- include "splunk-otel-collector.profilingMetricsProcessor" . | nindent 2 }}
-  {{- include "splunk-otel-collector.profilingMetricsK8sAttributes" . | nindent 2 }}
   {{- end }}
 
   {{- if (eq (include "splunk-otel-collector.platformMetricsEnabled" $) "true") }}

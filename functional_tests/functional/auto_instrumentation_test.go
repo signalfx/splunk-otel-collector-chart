@@ -367,12 +367,30 @@ func testJavaProfiling(t *testing.T) {
 	}
 	require.NotEmpty(t, containerID, "Kubernetes did not report a runtime ID for the Java container")
 
-	t.Run("JVM metric container ID from Kubernetes", func(t *testing.T) {
+	t.Run("JVM metric preserves workload attributes and adds Kubernetes container ID", func(t *testing.T) {
 		require.Eventuallyf(t, func() bool {
 			return hasJavaMetricContainerID(containerID)
-		}, 3*time.Minute, 5*time.Second, "no java-test jvm.memory.used point with container.id %q", containerID)
+		}, 3*time.Minute, 5*time.Second, "no java-test jvm.memory.used point with workload attributes, container.id %q, and no pod label from the shared cache", containerID)
 	})
 	checkProfilingFromApp(t, "java", "java-test", []string{"cpu", "allocation"}, containerID)
+	t.Run("profiling metrics and logs share the Kubernetes cache", func(t *testing.T) {
+		agents, listErr := client.CoreV1().Pods(internal.DefaultNamespace).List(t.Context(), metav1.ListOptions{
+			LabelSelector: internal.AgentLabelSelector,
+			FieldSelector: "spec.nodeName=" + pods.Items[0].Spec.NodeName,
+		})
+		require.NoError(t, listErr)
+		require.Len(t, agents.Items, 1)
+		logs, logErr := internal.GetPodLogs(t, client, internal.DefaultNamespace, agents.Items[0].Name, "otel-collector", 10000)
+		require.NoError(t, logErr)
+		var cacheInitializations int
+		for line := range strings.SplitSeq(logs, "\n") {
+			// The processor logs this once per initialized cache, including the component ID.
+			if strings.Contains(line, "k8s filtering") && strings.Contains(line, `"otelcol.component.id": "k8s_attributes"`) {
+				cacheInitializations++
+			}
+		}
+		require.Equal(t, 1, cacheInitializations, "the shared k8s_attributes processor should initialize one cache")
+	})
 }
 
 func hasJavaMetricContainerID(containerID string) bool {
@@ -380,8 +398,15 @@ func hasJavaMetricContainerID(containerID string) bool {
 		for _, resourceMetrics := range metrics.ResourceMetrics().All() {
 			for _, scopeMetrics := range resourceMetrics.ScopeMetrics().All() {
 				for _, metric := range scopeMetrics.Metrics().All() {
-					if metric.Name() == "jvm.memory.used" && metricDataPointsHaveAttrs(metric,
-						"telemetry.sdk.language", "java", "service.name", "java-test", "container.id", containerID) {
+					if metric.Name() != "jvm.memory.used" {
+						continue
+					}
+					if anyDataPointMatches(metric, func(attrs pcommon.Map) bool {
+						_, hasPodLabel := attrs.Get("k8s.pod.label.app")
+						return !hasPodLabel && hasAttrMatch(attrs, "telemetry.sdk.language", "java") &&
+							hasAttrMatch(attrs, "service.name", "java-test") && hasAttrMatch(attrs, "test.java.workload", "custom") &&
+							hasAttrMatch(attrs, "container.id", containerID)
+					}) {
 						return true
 					}
 				}

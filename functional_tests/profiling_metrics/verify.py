@@ -38,12 +38,18 @@ CASES = {
     "empty-container-name": (None, None, None, None),
     "mixed-known": (None, "point-id", None, "point-id"),
     "mixed-missing": (None, None, "lookup-id", None),
+    "sender-snapshot-key": (None, None, "lookup-id", None),
+    "lookup-miss": (None, None, None, None),
 }
+
+SNAPSHOT_KEY = "splunk.profiling.original_resource_attributes"
 IDENTITY_OVERRIDES = {
     "missing-pod-uid": {"k8s.pod.uid": None},
     "numeric-pod-uid": {"k8s.pod.uid": 42},
     "missing-container-name": {"k8s.container.name": None},
     "empty-container-name": {"k8s.container.name": ""},
+    "sender-snapshot-key": {SNAPSHOT_KEY: "sender-value"},
+    "lookup-miss": {"test.lookup.skip": "true"},
 }
 
 
@@ -94,15 +100,20 @@ def check(mode, collector, directory):
     output = directory / f"{mode}.jsonl"
     pipelines = rendered["service"]["pipelines"]
     intake = pipelines["metrics/profiling_ingest"]
-    lookup = {**pipelines["metrics/profiling_lookup"], "processors": ["resource/test_lookup"]}
+    lookup = pipelines["metrics/profiling_lookup"]
+    lookup_processors = lookup["processors"]
+    lookup = {**lookup, "processors": ["transform/test_lookup" if name == "k8s_attributes" else name
+                                       for name in lookup_processors]}
     receivers = [name for name in pipelines["metrics"]["receivers"] if name in rendered["connectors"]]
     # Include the downstream resource processors that can modify the sender's attributes.
     resource_processors = [name for name in pipelines["metrics"]["processors"] if name.split("/")[0] == "resource"]
-    processors = {name: rendered["processors"][name] for name in intake["processors"] + resource_processors}
-    # Stand in for a successful Kubernetes match. Kind coverage exercises the real processor.
-    processors["resource/test_lookup"] = {"attributes": [
-        {"action": "insert", "key": "container.id", "value": "lookup-id"},
-    ]}
+    processors = {name: rendered["processors"][name] for name in intake["processors"] + lookup_processors + resource_processors
+                  if name != "k8s_attributes"}
+    # Stand in for Kubernetes enrichment. Kind coverage exercises the real processor.
+    processors["transform/test_lookup"] = {"metric_statements": [{"context": "resource", "statements": [
+        'set(resource.attributes["container.id"], "lookup-id") where resource.attributes["test.lookup.skip"] != "true"',
+        'set(resource.attributes["test.lookup.only"], "strip")',
+    ]}]}
     config = directory / f"{mode}.json"
     config.write_text(json.dumps({
         "receivers": {"otlp": {"protocols": {"http": {"endpoint": f"127.0.0.1:{port}"}}}},
@@ -149,9 +160,11 @@ def check(mode, collector, directory):
         for resource in json.loads(line)["resourceMetrics"]:
             resource_attributes = read_attributes(resource["resource"])
             assert resource_attributes["test.custom"] == "preserved"
+            assert "test.lookup.only" not in resource_attributes, resource_attributes
             for point in resource["scopeMetrics"][0]["metrics"][0]["gauge"]["dataPoints"]:
                 point_attributes = read_attributes(point)
                 name = point_attributes["test.case"]
+                assert resource_attributes.get(SNAPSHOT_KEY) == IDENTITY_OVERRIDES.get(name, {}).get(SNAPSHOT_KEY)
                 assert name not in received, (mode, name)
                 received[name] = (resource_attributes.get("container.id"), point_attributes.get("container.id"))
     assert received == {name: expected[2:] for name, expected in CASES.items()}, (mode, received)

@@ -94,6 +94,9 @@ sampler:
 */}}
 {{- define "splunk-otel-collector.operator.instrumentation-env" -}}
   {{- $env := .Values.instrumentation.spec.env | default list -}}
+  {{- if and (eq (include "splunk-otel-collector.profilingMetricsEnabled" .) "true") (eq (include "splunk-otel-collector.operator.env-has" (dict "env" $env "envName" "SPLUNK_OTEL_POD_UID")) "false") -}}
+    {{- $env = append $env (dict "name" "SPLUNK_OTEL_POD_UID" "valueFrom" (dict "fieldRef" (dict "apiVersion" "v1" "fieldPath" "metadata.uid"))) -}}
+  {{- end -}}
   {{- if .Values.splunkObservability.profilingEnabled -}}
     {{- if eq (include "splunk-otel-collector.operator.env-has" (dict "env" .Values.instrumentation.spec.env "envName" "SPLUNK_PROFILER_ENABLED")) "false" }}
       {{- $env = append $env (dict "name" "SPLUNK_PROFILER_ENABLED" "value" "true") -}}
@@ -123,7 +126,6 @@ Helper to build entries for instrumentation libraries
   {{- /* Store the endpoint in a variable to avoid context changes in nested loops.  */ -}}
   {{- /* Helm template loops change the context, making direct access to variables in parent scopes unreliable. */ -}}
   {{- $endpoint := include "splunk-otel-collector.operator.instrumentation-exporter-endpoint" $ -}}
-  {{- $profilingMetricsEnabled := eq (include "splunk-otel-collector.profilingMetricsEnabled" .) "true" -}}
 
   {{- $libraries := list "apacheHttpd" "dotnet" "go" "java" "nginx" "nodejs" "python" -}}
   {{- range $lib := $libraries }}
@@ -149,7 +151,7 @@ Helper to build entries for instrumentation libraries
       {{- $libSpec = omit $libSpec "secureAppImage" -}}
 
       {{- /* Instead of including as a string, use a template function that returns proper data structure */ -}}
-      {{- $envData := dict "endpoint" $endpoint "instLibName" $lib "env" $libSpec.env "image" $libSpec.image "injectPodUID" (and $profilingMetricsEnabled (eq $lib "java")) -}}
+      {{- $envData := dict "endpoint" $endpoint "instLibName" $lib "env" $libSpec.env "image" $libSpec.image -}}
       {{- $envVars := include "splunk-otel-collector.operator.extract-instrumentation-env" $envData | fromYaml -}}
 
       {{- /* Now merge the structured data instead of a string */ -}}
@@ -186,14 +188,26 @@ spec:
 
 {{/* Helper to build instrumentation spec */}}
 {{- define "splunk-otel-collector.operator.instrumentation-spec" -}}
-  {{- printf "%s%s%s%s%s%s"
+  {{- printf "%s%s%s%s%s%s%s"
       (include "splunk-otel-collector.operator.instrumentation-defaults" .)
       (include "splunk-otel-collector.operator.instrumentation-exporter" .)
       (include "splunk-otel-collector.operator.instrumentation-propagators" .)
       (include "splunk-otel-collector.operator.instrumentation-sampler" .)
       (include "splunk-otel-collector.operator.instrumentation-env" .)
+      (include "splunk-otel-collector.operator.instrumentation-resource" .)
       (include "splunk-otel-collector.operator.instrumentation-libraries" .)
   | indent 2 -}}
+{{- end -}}
+
+{{- define "splunk-otel-collector.operator.instrumentation-resource" -}}
+  {{- if eq (include "splunk-otel-collector.profilingMetricsEnabled" .) "true" -}}
+    {{- /* The Operator merges these attributes even when the workload sets OTEL_RESOURCE_ATTRIBUTES. */ -}}
+    {{- $resource := merge (deepCopy (.Values.instrumentation.spec.resource | default dict)) (dict "resourceAttributes" (dict "k8s.pod.uid" "$(SPLUNK_OTEL_POD_UID)")) -}}
+    {{- printf "\n" -}}
+resource:
+    {{- toYaml $resource | nindent 2 }}
+    {{- printf "\n" -}}
+  {{- end -}}
 {{- end -}}
 
 {{/* Helper to determine exporter endpoint
@@ -282,14 +296,6 @@ Helper for generating environment variables for each instrumentation library.
       {{- printf "\n" -}}
     {{- end }}
   {{- end }}
-
-  {{- /* Pod UIDs are assigned after admission. Read the UID at container startup. */ -}}
-  {{- if and .injectPodUID (not (regexMatch `(^|,)\s*k8s\.pod\.uid=` $otelResourceAttributes)) -}}
-    {{- if eq (include "splunk-otel-collector.operator.env-has" (dict "env" .env "envName" "SPLUNK_OTEL_POD_UID")) "false" -}}
-      {{- printf "- name: SPLUNK_OTEL_POD_UID\n  valueFrom:\n    fieldRef:\n      apiVersion: v1\n      fieldPath: metadata.uid\n" -}}
-    {{- end -}}
-    {{- $otelResourceAttributes = printf "%s,k8s.pod.uid=$(SPLUNK_OTEL_POD_UID)" $otelResourceAttributes -}}
-  {{- end -}}
 
   {{- /* Output OTEL_RESOURCE_ATTRIBUTES with merged values */ -}}
   {{- printf "- name: %s" "OTEL_RESOURCE_ATTRIBUTES" -}}

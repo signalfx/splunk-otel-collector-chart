@@ -21,6 +21,8 @@ spec:
           name: java-test
           imagePullPolicy: IfNotPresent
           env:
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: test.java.workload=custom
             # Exercise the Collector lookup even when Java can detect its runtime ID.
             - name: OTEL_RESOURCE_DISABLED_KEYS
               value: process.executable.path,process.command_args,container.id

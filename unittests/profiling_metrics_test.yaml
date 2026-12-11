@@ -4,12 +4,14 @@ values:
 templates:
   - configmap-agent.yaml
   - configmap-gateway.yaml
+  - daemonset.yaml
+  - gateway-workload.yaml
 set:
   splunkObservability.profilingEnabled: true
   splunkObservability.profilingMetricsContainerIdEnabled: true
 postRenderer:
   cmd: yq
-  args: [eval, 'select(.data.relay != null) | .data.relay |= from_yaml', '-']
+  args: [eval, '(select(.data.relay != null) | .data.relay) |= from_yaml', '-']
 tests:
   - it: normalizes only incoming OTLP metrics on the agent without a gateway
     template: configmap-agent.yaml
@@ -24,8 +26,14 @@ tests:
           path: data.relay.service.pipelines.metrics.receivers
           content: forward/profiling_metrics
       - equal:
-          path: data.relay.processors["k8s_attributes/profiling_metrics"].filter.node_from_env_var
+          path: data.relay.processors.k8s_attributes.filter.node_from_env_var
           value: K8S_NODE_NAME
+      - contains:
+          path: data.relay.service.pipelines.logs.processors
+          content: k8s_attributes
+      - contains:
+          path: data.relay.service.pipelines["metrics/profiling_lookup"].processors
+          content: k8s_attributes
 
   - it: leaves normalization to the gateway when enabled
     template: configmap-agent.yaml
@@ -35,7 +43,7 @@ tests:
       - notExists:
           path: data.relay.processors["transform/profiling_metrics"]
       - notExists:
-          path: data.relay.processors["k8s_attributes/profiling_metrics"]
+          path: data.relay.service.pipelines["metrics/profiling_lookup"]
       - contains:
           path: data.relay.service.pipelines.metrics.receivers
           content: otlp
@@ -76,24 +84,64 @@ tests:
       gateway.enabled: true
     template: configmap-gateway.yaml
     asserts:
+      - contains:
+          path: data.relay.service.pipelines.logs.processors
+          content: k8s_attributes
       - equal:
-          path: data.relay.processors["k8s_attributes/profiling_metrics"]
-          value:
-            pod_association:
-              - sources:
-                  - from: resource_attribute
-                    name: k8s.pod.uid
-            extract:
-              metadata: [container.id]
+          path: data.relay.processors.k8s_attributes.pod_association[0].sources[0].name
+          value: k8s.pod.uid
       - equal:
           path: data.relay.service.pipelines["metrics/profiling_lookup"]
           value:
             receivers: [routing/profiling_metrics]
-            processors: [k8s_attributes/profiling_metrics]
+            processors: [transform/profiling_save_resource, k8s_attributes, transform/profiling_restore_resource]
             exporters: [forward/profiling_metrics]
       - equal:
           path: data.relay.connectors["routing/profiling_metrics"].default_pipelines
           value: [metrics]
+
+  - it: enables the shared cache on the agent while preserving other feature gates
+    template: daemonset.yaml
+    set:
+      agent.featureGates: -processor.k8sattributes.ShareProcessorBetweenPipelines,exporter.signalfx.consumeEntityEvents
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --feature-gates=exporter.signalfx.consumeEntityEvents,processor.k8sattributes.ShareProcessorBetweenPipelines
+
+  - it: enables the shared cache on the gateway
+    template: gateway-workload.yaml
+    set:
+      gateway.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --feature-gates=processor.k8sattributes.ShareProcessorBetweenPipelines
+
+  - it: leaves the shared cache flag off when enrichment happens on the gateway
+    template: daemonset.yaml
+    set:
+      gateway.enabled: true
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --feature-gates=processor.k8sattributes.ShareProcessorBetweenPipelines
+
+  - it: prevents Kubernetes metadata mappings from supplying runtime IDs or restart counts
+    template: configmap-agent.yaml
+    set:
+      extraAttributes.fromLabels:
+        - {key: container.id, from: pod}
+        - {key: app, from: pod}
+      extraAttributes.fromAnnotations:
+        - {key: example.com/restarts, tag_name: k8s.container.restart_count, from: pod}
+    asserts:
+      - equal:
+          path: data.relay.processors.k8s_attributes.extract.labels
+          value: [{key: app, from: pod}]
+      - notContains:
+          path: data.relay.processors.k8s_attributes.extract.annotations
+          content: {key: example.com/restarts, tag_name: k8s.container.restart_count, from: pod}
 
   - it: leaves metrics normalization disabled unless explicitly opted in
     template: configmap-agent.yaml

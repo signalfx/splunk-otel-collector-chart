@@ -193,6 +193,9 @@ resource_detection/k8s_cluster_name:
 Common config for K8s attributes processor adding k8s metadata to resource attributes.
 */}}
 {{- define "splunk-otel-collector.k8sAttributesProcessor" -}}
+{{- $profilingMetrics := eq (include "splunk-otel-collector.profilingMetricsEnabled" .) "true" -}}
+{{- $annotations := include "splunk-otel-collector.k8sAttributeMappings" (dict "mappings" .Values.extraAttributes.fromAnnotations "profilingMetrics" $profilingMetrics) -}}
+{{- $labels := include "splunk-otel-collector.k8sAttributeMappings" (dict "mappings" .Values.extraAttributes.fromLabels "profilingMetrics" $profilingMetrics) -}}
 k8s_attributes:
   pod_association:
     - sources:
@@ -230,11 +233,26 @@ k8s_attributes:
       - key: splunk.com/index
         tag_name: com.splunk.index
         from: pod
-      {{- include "splunk-otel-collector.addExtraAnnotations" . | nindent 6 }}
-    {{- if .Values.extraAttributes.fromLabels }}
+      {{- with $annotations }}
+      {{- . | nindent 6 }}
+      {{- end }}
+    {{- with $labels }}
     labels:
-      {{- include "splunk-otel-collector.addExtraLabels" . | nindent 6 }}
+      {{- . | nindent 6 }}
     {{- end }}
+{{- end }}
+
+{{- define "splunk-otel-collector.k8sAttributeMappings" -}}
+{{- $mappings := list -}}
+{{- range .mappings -}}
+  {{- /* Pod labels and annotations must not replace runtime identity during the shared lookup. */ -}}
+  {{- if not (and $.profilingMetrics (has (default .key .tag_name) (list "container.id" "k8s.container.restart_count"))) -}}
+    {{- $mappings = append $mappings . -}}
+  {{- end -}}
+{{- end -}}
+{{- with $mappings -}}
+{{- toYaml . -}}
+{{- end -}}
 {{- end }}
 
 {{/*
@@ -309,20 +327,23 @@ transform/profiling_metrics:
       statements:
         # SignalFx combines resource and data-point attributes into the same dimension list.
         - 'delete_key(datapoint.attributes, "container.id") where resource.attributes["container.id"] != nil or not IsString(datapoint.attributes["container.id"]) or datapoint.attributes["container.id"] == ""'
-{{- end }}
-
-{{- define "splunk-otel-collector.profilingMetricsK8sAttributes" -}}
-k8s_attributes/profiling_metrics:
-  {{- if not .Values.gateway.enabled }}
-  filter:
-    node_from_env_var: K8S_NODE_NAME
-  {{- end }}
-  pod_association:
-    - sources:
-        - from: resource_attribute
-          name: k8s.pod.uid
-  extract:
-    metadata: [container.id]
+transform/profiling_save_resource:
+  error_mode: propagate
+  metric_statements:
+    - context: resource
+      statements:
+        # Copy first so a sender attribute with the same key survives restoration.
+        - 'merge_maps(cache, resource.attributes, "upsert")'
+        - 'set(resource.attributes["splunk.profiling.original_resource_attributes"], cache)'
+transform/profiling_restore_resource:
+  error_mode: propagate
+  metric_statements:
+    - context: resource
+      statements:
+        # Keep the runtime ID from the shared processor and the sender's original dimensions.
+        - 'set(resource.attributes["splunk.profiling.original_resource_attributes"]["container.id"], resource.attributes["container.id"])'
+        - 'merge_maps(cache, resource.attributes["splunk.profiling.original_resource_attributes"], "upsert")'
+        - 'set(resource.attributes, cache)'
 {{- end }}
 
 {{- define "splunk-otel-collector.profilingMetricsConnectors" -}}
@@ -347,7 +368,7 @@ metrics/profiling_ingest:
   exporters: [routing/profiling_metrics]
 metrics/profiling_lookup:
   receivers: [routing/profiling_metrics]
-  processors: [k8s_attributes/profiling_metrics]
+  processors: [transform/profiling_save_resource, k8s_attributes, transform/profiling_restore_resource]
   exporters: [forward/profiling_metrics]
 {{- end }}
 
@@ -669,24 +690,6 @@ splunk_hec/platform_traces:
     {{- if .addPersistentStorage }}
     storage: file_storage/persistent_queue
     {{- end }}
-{{- end }}
-
-{{/*
-Add Extra Labels
-*/}}
-{{- define "splunk-otel-collector.addExtraLabels" -}}
-{{- with .Values.extraAttributes.fromLabels }}
-{{ . | toYaml}}
-{{- end }}
-{{- end }}
-
-{{/*
-Add Extra Annotations
-*/}}
-{{- define "splunk-otel-collector.addExtraAnnotations" -}}
-{{- with .Values.extraAttributes.fromAnnotations }}
-{{ . | toYaml}}
-{{- end }}
 {{- end }}
 
 {{/*

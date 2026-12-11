@@ -18,9 +18,8 @@ tests:
       - equal:
           path: metadata.annotations["meta.helm.sh/release-name"]
           value: test-release
-      - notMatchRegex:
-          path: spec.java.env[?(@.name == "OTEL_RESOURCE_ATTRIBUTES")].value
-          pattern: 'k8s\.pod\.uid='
+      - notExists:
+          path: spec.resource.resourceAttributes["k8s.pod.uid"]
 
   - it: injects the pod UID through the Downward API for Java profiling metrics
     values:
@@ -31,19 +30,16 @@ tests:
       splunkObservability.profilingMetricsContainerIdEnabled: true
     asserts:
       - contains:
-          path: spec.java.env
+          path: spec.env
           content:
             name: SPLUNK_OTEL_POD_UID
             valueFrom:
               fieldRef:
                 apiVersion: v1
                 fieldPath: metadata.uid
-      - matchRegex:
-          path: spec.java.env[?(@.name == "OTEL_RESOURCE_ATTRIBUTES")].value
-          pattern: '(^|,)k8s\.pod\.uid=\$\(SPLUNK_OTEL_POD_UID\)(,|$)'
-      - notMatchRegex:
-          path: spec.nodejs.env[?(@.name == "OTEL_RESOURCE_ATTRIBUTES")].value
-          pattern: 'k8s\.pod\.uid='
+      - equal:
+          path: spec.resource.resourceAttributes["k8s.pod.uid"]
+          value: $(SPLUNK_OTEL_POD_UID)
 
   - it: preserves a Java pod UID already configured in the resource attributes
     values:
