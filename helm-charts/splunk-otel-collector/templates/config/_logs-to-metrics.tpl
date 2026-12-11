@@ -438,7 +438,8 @@ sum/logs_to_metrics:
 {{- end -}}
 
 {{/*
-The agent connectors share one top-level YAML key.
+The complete agent connectors section is kept here because the top-level YAML key is shared
+with Secure App routing.
 */}}
 {{- define "splunk-otel-collector.logsToMetricsAgentConnectors" -}}
 {{- $enrichProfilingMetrics := and (not .Values.gateway.enabled) (eq (include "splunk-otel-collector.profilingMetricsEnabled" .) "true") }}

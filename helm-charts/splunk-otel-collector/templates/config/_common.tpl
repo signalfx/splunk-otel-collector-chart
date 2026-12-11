@@ -230,12 +230,10 @@ k8s_attributes:
       - key: splunk.com/index
         tag_name: com.splunk.index
         from: pod
-      {{- with .Values.extraAttributes.fromAnnotations }}
-      {{- toYaml . | nindent 6 }}
-      {{- end }}
-    {{- with .Values.extraAttributes.fromLabels }}
+      {{- include "splunk-otel-collector.addExtraAnnotations" . | nindent 6 }}
+    {{- if .Values.extraAttributes.fromLabels }}
     labels:
-      {{- toYaml . | nindent 6 }}
+      {{- include "splunk-otel-collector.addExtraLabels" . | nindent 6 }}
     {{- end }}
 {{- end }}
 
@@ -314,13 +312,33 @@ k8s_attributes/metrics:
         from: pod
 {{- end }}
 
+{{- define "splunk-otel-collector.hasCustomOtlpMetricsPipeline" -}}
+{{- $config := ternary .Values.gateway.config .Values.agent.config .Values.gateway.enabled | default dict -}}
+{{- $service := $config.service | default dict -}}
+{{- $pipelines := $service.pipelines | default dict -}}
+{{- $found := false -}}
+{{- range $name, $pipeline := $pipelines -}}
+  {{- if and (hasPrefix "metrics/" $name) (kindIs "map" $pipeline) -}}
+    {{- $receivers := get $pipeline "receivers" -}}
+    {{- if and (kindIs "slice" $receivers) (has "otlp" $receivers) -}}
+      {{- $found = true -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $found -}}
+{{- end }}
+
 {{- define "splunk-otel-collector.profilingMetricsEnabled" -}}
 {{- $config := ternary .Values.gateway.config .Values.agent.config .Values.gateway.enabled | default dict -}}
 {{- $service := $config.service | default dict -}}
 {{- $pipelines := $service.pipelines | default dict -}}
 {{- $metrics := $pipelines.metrics | default dict -}}
+{{- $requested := and .Values.splunkObservability.profilingMetricsContainerIdEnabled (eq (include "splunk-otel-collector.profilingEnabled" .) "true") (eq (include "splunk-otel-collector.o11yMetricsEnabled" .) "true") -}}
+{{- if and $requested (eq (include "splunk-otel-collector.hasCustomOtlpMetricsPipeline" .) "true") -}}
+  {{- fail "splunkObservability.profilingMetricsContainerIdEnabled cannot be used with a custom metrics/<name> pipeline that also receives otlp: the OTLP receiver would fan out the same metrics to both pipelines. Use a distinct receiver for the custom pipeline or disable this option." -}}
+{{- end -}}
 {{- /* An explicit receiver list replaces the chart's metrics intake and connector references. */ -}}
-{{- and .Values.splunkObservability.profilingMetricsContainerIdEnabled (eq (include "splunk-otel-collector.profilingEnabled" .) "true") (eq (include "splunk-otel-collector.o11yMetricsEnabled" .) "true") (not (hasKey $metrics "receivers")) -}}
+{{- and $requested (not (hasKey $metrics "receivers")) -}}
 {{- end }}
 
 {{- define "splunk-otel-collector.profilingLogsPreserveContainerID" -}}
@@ -744,6 +762,24 @@ splunk_hec/platform_traces:
     {{- if .addPersistentStorage }}
     storage: file_storage/persistent_queue
     {{- end }}
+{{- end }}
+
+{{/*
+Add Extra Labels
+*/}}
+{{- define "splunk-otel-collector.addExtraLabels" -}}
+{{- with .Values.extraAttributes.fromLabels }}
+{{ . | toYaml}}
+{{- end }}
+{{- end }}
+
+{{/*
+Add Extra Annotations
+*/}}
+{{- define "splunk-otel-collector.addExtraAnnotations" -}}
+{{- with .Values.extraAttributes.fromAnnotations }}
+{{ . | toYaml}}
+{{- end }}
 {{- end }}
 
 {{/*
