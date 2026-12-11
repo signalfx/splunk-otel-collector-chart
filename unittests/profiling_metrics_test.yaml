@@ -156,6 +156,78 @@ tests:
             - sources: [{from: resource_attribute, name: k8s.pod.uid}]
             - sources: [{from: resource_attribute, name: k8s.pod.ip}]
 
+  - it: protects runtime identifiers when a forwarding agent enriches logs
+    template: configmap-agent.yaml
+    set:
+      gateway.enabled: true
+      agent.config.processors.k8s_attributes.passthrough: false
+      agent.config.processors.k8s_attributes.pod_association:
+        - sources: [{from: resource_attribute, name: k8s.pod.ip}]
+      agent.config.processors.k8s_attributes.extract.annotations:
+        - {key_regex: 'example.com/(.*)', tag_name: '$$1', from: pod}
+    asserts:
+      - equal:
+          path: data.relay.processors.k8s_attributes.passthrough
+          value: false
+      - equal:
+          path: data.relay.processors.k8s_attributes.pod_association
+          value:
+            - sources: [{from: resource_attribute, name: k8s.pod.uid}]
+            - sources: [{from: resource_attribute, name: k8s.pod.ip}]
+      - equal:
+          path: data.relay.processors.k8s_attributes.extract.annotations
+          value:
+            - {key_regex: 'example.com/(.*)', from: pod}
+
+  - it: keeps the canonical ID for agent profiling while renaming Platform log fields
+    template: configmap-agent.yaml
+    set: &sckValues
+      splunkPlatform.endpoint: https://platform.example.com:8088
+      splunkPlatform.token: test
+      splunkPlatform.fieldNameConvention.renameFieldsSck: true
+      splunkPlatform.fieldNameConvention.keepOtelConvention: false
+    asserts: &sckSplitAssertions
+      - notContains:
+          path: data.relay.processors["resource/logs"].attributes
+          content: {key: container.id, action: delete}
+      - contains:
+          path: data.relay.processors["resource/logs"].attributes
+          content: {key: container_id, from_attribute: container.id, action: upsert}
+      - equal:
+          path: data.relay.service.pipelines.logs.exporters
+          value: [splunk_hec/o11y, forward/platform_sck_logs]
+      - equal:
+          path: data.relay.service.pipelines["logs/platform_sck"]
+          value:
+            receivers: [forward/platform_sck_logs]
+            processors: [resource/platform_sck]
+            exporters: [splunk_hec/platform_logs]
+      - equal:
+          path: data.relay.processors["resource/platform_sck"].attributes
+          value: [{key: container.id, action: delete}]
+
+  - it: keeps the canonical ID for gateway profiling while renaming Platform log fields
+    template: configmap-gateway.yaml
+    set:
+      <<: *sckValues
+      gateway.enabled: true
+    asserts: *sckSplitAssertions
+
+  - it: preserves explicit log exporter overrides without an unused SCK connector
+    template: configmap-agent.yaml
+    set:
+      <<: *sckValues
+      agent.config.service.pipelines.logs.exporters: [splunk_hec/platform_logs]
+    asserts:
+      - equal:
+          path: data.relay.service.pipelines.logs.exporters
+          value: [splunk_hec/platform_logs]
+      - contains:
+          path: data.relay.processors["resource/logs"].attributes
+          content: {key: container.id, action: delete}
+      - notExists:
+          path: data.relay.connectors["forward/platform_sck_logs"]
+
   - it: namespaces ambiguous regex mappings and preserves safe aliases in the effective gateway config
     template: configmap-gateway.yaml
     set:

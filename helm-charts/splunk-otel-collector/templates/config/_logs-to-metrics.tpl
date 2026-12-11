@@ -442,8 +442,12 @@ The agent connectors share one top-level YAML key.
 */}}
 {{- define "splunk-otel-collector.logsToMetricsAgentConnectors" -}}
 {{- $enrichProfilingMetrics := and (not .Values.gateway.enabled) (eq (include "splunk-otel-collector.profilingMetricsEnabled" .) "true") }}
-{{- if or $enrichProfilingMetrics .Values.splunkObservability.secureAppEnabled (eq (include "splunk-otel-collector.dbMonitoringEnabled" .) "true") (eq (include "splunk-otel-collector.logsToMetricsEnabled" .) "true") }}
+{{- $splitPlatformLogs := and (not .Values.gateway.enabled) (eq (include "splunk-otel-collector.platformSckLogsEnabled" .) "true") }}
+{{- if or $enrichProfilingMetrics $splitPlatformLogs .Values.splunkObservability.secureAppEnabled (eq (include "splunk-otel-collector.dbMonitoringEnabled" .) "true") (eq (include "splunk-otel-collector.logsToMetricsEnabled" .) "true") }}
 connectors:
+  {{- if $splitPlatformLogs }}
+  forward/platform_sck_logs: {}
+  {{- end }}
   {{- if $enrichProfilingMetrics }}
   {{- include "splunk-otel-collector.profilingMetricsConnectors" . | nindent 2 }}
   {{- end }}

@@ -6,6 +6,7 @@ The values can be overridden in .Values.agent.config
 {{- $controlPlaneInterval := .Values.agent.controlPlaneMetrics.scrapeInterval | default .Values.defaultCollectionInterval -}}
 {{- $profilingMetricsEnabled := eq (include "splunk-otel-collector.profilingMetricsEnabled" .) "true" -}}
 {{- $enrichProfilingMetrics := and $profilingMetricsEnabled (not .Values.gateway.enabled) -}}
+{{- $splitPlatformLogs := and (not .Values.gateway.enabled) (eq (include "splunk-otel-collector.platformSckLogsEnabled" .) "true") -}}
 {{- $preserveMetricContainerID := and $profilingMetricsEnabled (eq (include "splunk-otel-collector.hasCustomContainerID" .) "true") -}}
 extensions:
   {{- include "splunk-otel-collector.opampExtension" . | nindent 2 }}
@@ -823,6 +824,9 @@ processors:
 
   {{- if not .Values.gateway.enabled }}
   {{- include "splunk-otel-collector.resourceLogsProcessor" . | nindent 2 }}
+  {{- if $splitPlatformLogs }}
+  {{- include "splunk-otel-collector.platformSckLogsProcessor" . | nindent 2 }}
+  {{- end }}
   {{- if .Values.autodetect.istio }}
   {{- include "splunk-otel-collector.transformLogsProcessor" . | nindent 2 }}
   {{- end }}
@@ -1236,12 +1240,18 @@ service:
         {{- if (eq (include "splunk-otel-collector.o11yProfilingEnabled" .) "true") }}
         - splunk_hec/o11y
         {{- end }}
-        {{- if (eq (include "splunk-otel-collector.platformLogsViaOtlpEnabled" .) "true") }}
+        {{- if $splitPlatformLogs }}
+        - forward/platform_sck_logs
+        {{- else if (eq (include "splunk-otel-collector.platformLogsViaOtlpEnabled" .) "true") }}
         - {{ include "splunk-otel-collector.otlpPlatformLogsExporterName" . }}
         {{- else if (eq (include "splunk-otel-collector.platformLogsEnabled" .) "true") }}
         - splunk_hec/platform_logs
         {{- end }}
         {{- end }}
+
+    {{- if $splitPlatformLogs }}
+    {{- include "splunk-otel-collector.platformSckLogsPipeline" . | nindent 4 }}
+    {{- end }}
 
     {{- include "splunk-otel-collector.logsToMetricsAgentPipeline" . | nindent 4 }}
 

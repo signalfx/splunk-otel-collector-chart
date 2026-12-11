@@ -239,7 +239,7 @@ k8s_attributes:
     {{- end }}
 {{- end }}
 
-{{/* Protect the shared processor's runtime identity after merging Collector config overrides. */}}
+{{/* Protect the enriching processor's runtime identity after merging Collector config overrides. */}}
 {{- define "splunk-otel-collector.protectProfilingK8sAttributes" -}}
 {{- $processor := deepCopy (get .processors "k8s_attributes") -}}
 {{- $uidAssociation := dict "sources" (list (dict "from" "resource_attribute" "name" "k8s.pod.uid")) -}}
@@ -321,6 +321,41 @@ k8s_attributes/metrics:
 {{- $metrics := $pipelines.metrics | default dict -}}
 {{- /* An explicit receiver list replaces the chart's metrics intake and connector references. */ -}}
 {{- and .Values.splunkObservability.profilingMetricsContainerIdEnabled (eq (include "splunk-otel-collector.profilingEnabled" .) "true") (eq (include "splunk-otel-collector.o11yMetricsEnabled" .) "true") (not (hasKey $metrics "receivers")) -}}
+{{- end }}
+
+{{- define "splunk-otel-collector.profilingLogsPreserveContainerID" -}}
+{{- $config := ternary .Values.gateway.config .Values.agent.config .Values.gateway.enabled | default dict -}}
+{{- $service := $config.service | default dict -}}
+{{- $pipelines := $service.pipelines | default dict -}}
+{{- $logs := get $pipelines "logs" -}}
+{{- $fields := .Values.splunkPlatform.fieldNameConvention -}}
+{{- /* This wiring relies on the default logs processors and exporters. */ -}}
+{{- and (eq (include "splunk-otel-collector.profilingMetricsEnabled" .) "true") $fields.renameFieldsSck (not $fields.keepOtelConvention)
+    (or (not (hasKey $pipelines "logs")) (kindIs "map" $logs))
+    (not (hasKey ($logs | default dict) "processors")) (not (hasKey ($logs | default dict) "exporters")) -}}
+{{- end }}
+
+{{- define "splunk-otel-collector.platformSckLogsEnabled" -}}
+{{- and (eq (include "splunk-otel-collector.profilingLogsPreserveContainerID" .) "true") (eq (include "splunk-otel-collector.logsEnabled" .) "true") -}}
+{{- end }}
+
+{{- define "splunk-otel-collector.platformSckLogsProcessor" -}}
+resource/platform_sck:
+  attributes:
+    - key: container.id
+      action: delete
+{{- end }}
+
+{{- define "splunk-otel-collector.platformSckLogsPipeline" -}}
+logs/platform_sck:
+  receivers: [forward/platform_sck_logs]
+  processors: [resource/platform_sck]
+  exporters:
+    {{- if eq (include "splunk-otel-collector.platformLogsViaOtlpEnabled" .) "true" }}
+    - {{ include "splunk-otel-collector.otlpPlatformLogsExporterName" . }}
+    {{- else }}
+    - splunk_hec/platform_logs
+    {{- end }}
 {{- end }}
 
 {{- define "splunk-otel-collector.hasCustomContainerID" -}}
@@ -429,8 +464,10 @@ resource/logs:
     {{- if not .Values.splunkPlatform.fieldNameConvention.keepOtelConvention }}
     - key: k8s.container.name
       action: delete
+    {{- if ne (include "splunk-otel-collector.profilingLogsPreserveContainerID" .) "true" }}
     - key: container.id
       action: delete
+    {{- end }}
     - key: k8s.pod.name
       action: delete
     - key: k8s.pod.uid

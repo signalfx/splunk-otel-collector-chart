@@ -37,14 +37,14 @@ const (
 )
 
 func SetupHECLogsSink(t *testing.T) *consumertest.LogsSink {
-	return setupHECLogsSink(t, HECLogsReceiverPort)
+	return SetupHECLogsSinkOnPort(t, HECLogsReceiverPort)
 }
 
 func SetupHECObjectsSink(t *testing.T) *consumertest.LogsSink {
-	return setupHECLogsSink(t, HECObjectsReceiverPort)
+	return SetupHECLogsSinkOnPort(t, HECObjectsReceiverPort)
 }
 
-func setupHECLogsSink(t *testing.T, port int) *consumertest.LogsSink {
+func SetupHECLogsSinkOnPort(t *testing.T, port int) *consumertest.LogsSink {
 	f := splunkhecreceiver.NewFactory()
 	cfg := f.CreateDefaultConfig().(*splunkhecreceiver.Config)
 	cfg.ServerConfig.NetAddr = confignet.AddrConfig{

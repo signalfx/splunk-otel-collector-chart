@@ -9,6 +9,7 @@ The values can be overridden in .Values.gateway.config
 {{- $logsPipelineEnabled := (or (eq (include "splunk-otel-collector.logsEnabled" .) "true") (eq (include "splunk-otel-collector.profilingEnabled" .) "true") (.Values.splunkObservability.secureAppEnabled)) -}}
 {{- $routeLogs := and (eq (include "splunk-otel-collector.splunkO11yEnabled" .) "true") (or $logsPipelineEnabled $clusterReceiverEntityEvents (eq (include "splunk-otel-collector.dbMonitoringEnabled" .) "true")) -}}
 {{- $enrichProfilingMetrics := eq (include "splunk-otel-collector.profilingMetricsEnabled" .) "true" -}}
+{{- $splitPlatformLogs := eq (include "splunk-otel-collector.platformSckLogsEnabled" .) "true" -}}
 {{- $preserveMetricContainerID := and $enrichProfilingMetrics (eq (include "splunk-otel-collector.hasCustomContainerID" .) "true") -}}
 {{- $metricsCustomAttributes := list -}}
 {{- range .Values.extraAttributes.custom -}}
@@ -81,6 +82,9 @@ processors:
   {{- end }}
 
   {{- include "splunk-otel-collector.resourceLogsProcessor" . | nindent 2 }}
+  {{- if $splitPlatformLogs }}
+  {{- include "splunk-otel-collector.platformSckLogsProcessor" . | nindent 2 }}
+  {{- end }}
   {{- if (eq (include "splunk-otel-collector.platformLogsViaOtlpEnabled" .) "true") }}
   {{- include "splunk-otel-collector.otlpPlatformLogsResourceProcessor" . | nindent 2 }}
   {{- end }}
@@ -188,8 +192,11 @@ exporters:
   {{- include "splunk-otel-collector.splunkPlatformTracesExporter" . | nindent 2 }}
   {{- end }}
 
-{{- if or $routeLogs $enrichProfilingMetrics }}
+{{- if or $routeLogs $enrichProfilingMetrics $splitPlatformLogs }}
 connectors:
+  {{- if $splitPlatformLogs }}
+  forward/platform_sck_logs: {}
+  {{- end }}
   {{- if $enrichProfilingMetrics }}
   {{- include "splunk-otel-collector.profilingMetricsConnectors" . | nindent 2 }}
   {{- end }}
@@ -449,11 +456,16 @@ service:
         {{- if (eq (include "splunk-otel-collector.o11yProfilingEnabled" .) "true") }}
         - splunk_hec/o11y
         {{- end }}
-        {{- if (eq (include "splunk-otel-collector.platformLogsViaOtlpEnabled" .) "true") }}
+        {{- if $splitPlatformLogs }}
+        - forward/platform_sck_logs
+        {{- else if (eq (include "splunk-otel-collector.platformLogsViaOtlpEnabled" .) "true") }}
         - {{ include "splunk-otel-collector.otlpPlatformLogsExporterName" . }}
         {{- else if (eq (include "splunk-otel-collector.platformLogsEnabled" .) "true") }}
         - splunk_hec/platform_logs
         {{- end }}
+    {{- end }}
+    {{- if $splitPlatformLogs }}
+    {{- include "splunk-otel-collector.platformSckLogsPipeline" . | nindent 4 }}
     {{- end }}
 
     {{- if or (eq (include "splunk-otel-collector.splunkO11yEnabled" $) "true") (eq (include "splunk-otel-collector.platformMetricsEnabled" $) "true") }}

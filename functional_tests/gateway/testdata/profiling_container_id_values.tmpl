@@ -11,8 +11,39 @@ splunkObservability:
 clusterReceiver:
   enabled: false
 
+{{ if .RenameFieldsSck }}
+splunkPlatform:
+  endpoint: {{ .PlatformLogsURL }}
+  token: CHANGEME
+  logsEnabled: true
+  metricsEnabled: false
+  tracesEnabled: false
+  fieldNameConvention:
+    renameFieldsSck: true
+    keepOtelConvention: false
+logsCollection:
+  containers:
+    enabled: false
+{{ end }}
+
+{{ if or .EnrichAgent (not .Gateway) }}
+agent:
+  config:
+    {{ if .EnrichAgent }}
+    processors:
+      k8s_attributes:
+        passthrough: false
+    {{ end }}
+    {{ if not .Gateway }}
+    exporters:
+      splunk_hec/o11y:
+        endpoint: {{ .LogsURL }}
+    {{ end }}
+{{ end }}
+
 gateway:
-  enabled: true
+  enabled: {{ .Gateway }}
+  {{ if .Gateway }}
   replicaCount: 1
   resources:
     limits:
@@ -28,6 +59,7 @@ gateway:
     exporters:
       splunk_hec/o11y:
         endpoint: {{ .LogsURL }}
+  {{ end }}
 
 extraAttributes:
   custom:
