@@ -94,6 +94,9 @@ sampler:
 */}}
 {{- define "splunk-otel-collector.operator.instrumentation-env" -}}
   {{- $env := .Values.instrumentation.spec.env | default list -}}
+  {{- if and (eq (include "splunk-otel-collector.profilingMetricsEnabled" .) "true") (eq (include "splunk-otel-collector.operator.env-has" (dict "env" $env "envName" "SPLUNK_OTEL_POD_UID")) "false") -}}
+    {{- $env = append $env (dict "name" "SPLUNK_OTEL_POD_UID" "valueFrom" (dict "fieldRef" (dict "apiVersion" "v1" "fieldPath" "metadata.uid"))) -}}
+  {{- end -}}
   {{- if .Values.splunkObservability.profilingEnabled -}}
     {{- if eq (include "splunk-otel-collector.operator.env-has" (dict "env" .Values.instrumentation.spec.env "envName" "SPLUNK_PROFILER_ENABLED")) "false" }}
       {{- $env = append $env (dict "name" "SPLUNK_PROFILER_ENABLED" "value" "true") -}}
@@ -185,14 +188,26 @@ spec:
 
 {{/* Helper to build instrumentation spec */}}
 {{- define "splunk-otel-collector.operator.instrumentation-spec" -}}
-  {{- printf "%s%s%s%s%s%s"
+  {{- printf "%s%s%s%s%s%s%s"
       (include "splunk-otel-collector.operator.instrumentation-defaults" .)
       (include "splunk-otel-collector.operator.instrumentation-exporter" .)
       (include "splunk-otel-collector.operator.instrumentation-propagators" .)
       (include "splunk-otel-collector.operator.instrumentation-sampler" .)
       (include "splunk-otel-collector.operator.instrumentation-env" .)
+      (include "splunk-otel-collector.operator.instrumentation-resource" .)
       (include "splunk-otel-collector.operator.instrumentation-libraries" .)
   | indent 2 -}}
+{{- end -}}
+
+{{- define "splunk-otel-collector.operator.instrumentation-resource" -}}
+  {{- if eq (include "splunk-otel-collector.profilingMetricsEnabled" .) "true" -}}
+    {{- /* The Operator merges these attributes even when the workload sets OTEL_RESOURCE_ATTRIBUTES. */ -}}
+    {{- $resource := merge (deepCopy (.Values.instrumentation.spec.resource | default dict)) (dict "resourceAttributes" (dict "k8s.pod.uid" "$(SPLUNK_OTEL_POD_UID)")) -}}
+    {{- printf "\n" -}}
+resource:
+    {{- toYaml $resource | nindent 2 }}
+    {{- printf "\n" -}}
+  {{- end -}}
 {{- end -}}
 
 {{/* Helper to determine exporter endpoint

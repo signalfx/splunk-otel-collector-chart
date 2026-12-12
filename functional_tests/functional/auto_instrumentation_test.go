@@ -16,6 +16,9 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/signalfx/splunk-otel-collector-chart/functional_tests/internal"
 )
@@ -346,38 +349,102 @@ func testPythonMetrics(t *testing.T) {
 // Python does not support memory profiling option.
 
 func testJavaProfiling(t *testing.T) {
-	checkProfilingFromApp(t, "java", "java-test", []string{"cpu", "allocation"})
+	kubeConfig, err := clientcmd.BuildConfigFromFlags("", requireEnv(t, "KUBECONFIG"))
+	require.NoError(t, err)
+	client, err := kubernetes.NewForConfig(kubeConfig)
+	require.NoError(t, err)
+	pods, err := client.CoreV1().Pods(internal.DefaultNamespace).List(t.Context(), metav1.ListOptions{
+		LabelSelector: "app=java-test",
+	})
+	require.NoError(t, err)
+	require.Len(t, pods.Items, 1)
+	var containerID string
+	for _, status := range pods.Items[0].Status.ContainerStatuses {
+		if status.Name == "java-test" {
+			_, containerID, _ = strings.Cut(status.ContainerID, "://")
+			break
+		}
+	}
+	require.NotEmpty(t, containerID, "Kubernetes did not report a runtime ID for the Java container")
+
+	t.Run("JVM metric preserves workload attributes and adds Kubernetes container ID", func(t *testing.T) {
+		require.Eventuallyf(t, func() bool {
+			return hasJavaMetricContainerID(containerID)
+		}, 3*time.Minute, 5*time.Second, "no java-test jvm.memory.used point with workload attributes, container.id %q, and no pod label from the shared cache", containerID)
+	})
+	checkProfilingFromApp(t, "java", "java-test", []string{"cpu", "allocation"}, containerID)
+	t.Run("profiling metrics and logs share the Kubernetes cache", func(t *testing.T) {
+		agents, listErr := client.CoreV1().Pods(internal.DefaultNamespace).List(t.Context(), metav1.ListOptions{
+			LabelSelector: internal.AgentLabelSelector,
+			FieldSelector: "spec.nodeName=" + pods.Items[0].Spec.NodeName,
+		})
+		require.NoError(t, listErr)
+		require.Len(t, agents.Items, 1)
+		logs, logErr := internal.GetPodLogs(t, client, internal.DefaultNamespace, agents.Items[0].Name, "otel-collector", 10000)
+		require.NoError(t, logErr)
+		var cacheInitializations int
+		for line := range strings.SplitSeq(logs, "\n") {
+			// The processor logs this once per initialized cache, including the component ID.
+			if strings.Contains(line, "k8s filtering") && strings.Contains(line, `"otelcol.component.id": "k8s_attributes"`) {
+				cacheInitializations++
+			}
+		}
+		require.Equal(t, 1, cacheInitializations, "the shared k8s_attributes processor should initialize one cache")
+	})
+}
+
+func hasJavaMetricContainerID(containerID string) bool {
+	for _, metrics := range globalSinks.agentMetricsConsumer.AllMetrics() {
+		for _, resourceMetrics := range metrics.ResourceMetrics().All() {
+			for _, scopeMetrics := range resourceMetrics.ScopeMetrics().All() {
+				for _, metric := range scopeMetrics.Metrics().All() {
+					if metric.Name() != "jvm.memory.used" {
+						continue
+					}
+					if anyDataPointMatches(metric, func(attrs pcommon.Map) bool {
+						_, hasPodLabel := attrs.Get("k8s.pod.label.app")
+						return !hasPodLabel && hasAttrMatch(attrs, "telemetry.sdk.language", "java") &&
+							hasAttrMatch(attrs, "service.name", "java-test") && hasAttrMatch(attrs, "test.java.workload", "custom") &&
+							hasAttrMatch(attrs, "container.id", containerID)
+					}) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }
 
 func testNodeJSProfiling(t *testing.T) {
-	checkProfilingFromApp(t, "nodejs", "nodejs-test", []string{"cpu", "allocation"})
+	checkProfilingFromApp(t, "nodejs", "nodejs-test", []string{"cpu", "allocation"}, "")
 }
 
 func testDotNetProfiling(t *testing.T) {
-	checkProfilingFromApp(t, "dotnet", "dotnet-test", []string{"cpu", "allocation"})
+	checkProfilingFromApp(t, "dotnet", "dotnet-test", []string{"cpu", "allocation"}, "")
 }
 
 func testPythonProfiling(t *testing.T) {
-	checkProfilingFromApp(t, "python", "python-test", []string{"cpu"})
+	checkProfilingFromApp(t, "python", "python-test", []string{"cpu"}, "")
 }
 
-func checkProfilingFromApp(t *testing.T, sdkLanguage, serviceName string, profilingTypes []string) {
+func checkProfilingFromApp(t *testing.T, sdkLanguage, serviceName string, profilingTypes []string, containerID string) {
 	lc := globalSinks.logsConsumer
 	label := sdkLanguage + "/" + serviceName
 	for _, pt := range profilingTypes {
 		t.Run(pt, func(t *testing.T) {
 			require.Eventuallyf(t, func() bool {
-				return hasProfilingFromApp(lc, sdkLanguage, serviceName, pt)
+				return hasProfilingFromApp(lc, sdkLanguage, serviceName, pt, containerID)
 			}, 3*time.Minute, 5*time.Second,
-				"no %s profiling logs for %s within timeout", pt, label)
+				"no %s profiling logs for %s within timeout (expected container.id if set: %q)", pt, label, containerID)
 			t.Logf("Received %s profiling logs from %s", pt, label)
 		})
 	}
 }
 
 // hasProfilingFromApp finds a profiling log record matching the given identity
-// and profiling type.
-func hasProfilingFromApp(lc *consumertest.LogsSink, sdkLanguage, serviceName, profilingType string) bool {
+// and profiling type, and the container ID when expected.
+func hasProfilingFromApp(lc *consumertest.LogsSink, sdkLanguage, serviceName, profilingType, containerID string) bool {
 	for _, logs := range lc.AllLogs() {
 		for i := 0; i < logs.ResourceLogs().Len(); i++ {
 			rl := logs.ResourceLogs().At(i)
@@ -390,7 +457,8 @@ func hasProfilingFromApp(lc *consumertest.LogsSink, sdkLanguage, serviceName, pr
 					recAttrs := sl.LogRecords().At(k).Attributes()
 					if hasAttrMatch(recAttrs, "telemetry.sdk.language", sdkLanguage) &&
 						hasAttrMatch(recAttrs, "service.name", serviceName) &&
-						hasAttrMatch(recAttrs, "profiling.data.type", profilingType) {
+						hasAttrMatch(recAttrs, "profiling.data.type", profilingType) &&
+						(containerID == "" || hasAttrMatch(recAttrs, "container.id", containerID)) {
 						return true
 					}
 				}

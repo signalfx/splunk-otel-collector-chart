@@ -4,6 +4,10 @@ The values can be overridden in .Values.agent.config
 */}}
 {{- define "splunk-otel-collector.agentConfig" -}}
 {{- $controlPlaneInterval := .Values.agent.controlPlaneMetrics.scrapeInterval | default .Values.defaultCollectionInterval -}}
+{{- $profilingMetricsEnabled := eq (include "splunk-otel-collector.profilingMetricsEnabled" .) "true" -}}
+{{- $enrichProfilingMetrics := and $profilingMetricsEnabled (not .Values.gateway.enabled) -}}
+{{- $splitPlatformLogs := and (not .Values.gateway.enabled) (eq (include "splunk-otel-collector.platformSckLogsEnabled" .) "true") -}}
+{{- $preserveMetricContainerID := and $profilingMetricsEnabled (eq (include "splunk-otel-collector.hasCustomContainerID" .) "true") -}}
 extensions:
   {{- include "splunk-otel-collector.opampExtension" . | nindent 2 }}
   {{- include "splunk-otel-collector.o11yOpAmpHttpForwarderExtension" (merge (dict "tokenPassthrough" .Values.agent.tokenPassthrough) .) | nindent 2 }}
@@ -805,6 +809,9 @@ processors:
     filter:
       node_from_env_var: K8S_NODE_NAME
 
+  {{- if $enrichProfilingMetrics }}
+  {{- include "splunk-otel-collector.profilingMetricsProcessor" . | nindent 2 }}
+  {{- end }}
 
   {{- if (eq (include "splunk-otel-collector.platformMetricsEnabled" $) "true") }}
   {{- include "splunk-otel-collector.k8sAttributesSplunkPlatformMetrics" . | nindent 2 }}
@@ -818,6 +825,9 @@ processors:
 
   {{- if not .Values.gateway.enabled }}
   {{- include "splunk-otel-collector.resourceLogsProcessor" . | nindent 2 }}
+  {{- if $splitPlatformLogs }}
+  {{- include "splunk-otel-collector.platformSckLogsProcessor" . | nindent 2 }}
+  {{- end }}
   {{- if .Values.autodetect.istio }}
   {{- include "splunk-otel-collector.transformLogsProcessor" . | nindent 2 }}
   {{- end }}
@@ -860,29 +870,11 @@ processors:
         value: {{ .Values.clusterName }}
   {{- end }}
   resource:
-    attributes:
-      - action: insert
-        key: k8s.node.name
-        value: "${K8S_NODE_NAME}"
-      {{- if .Values.clusterName }}
-      - action: upsert
-        key: k8s.cluster.name
-        value: {{ .Values.clusterName }}
-      {{- end }}
-      {{- range .Values.extraAttributes.custom }}
-      - action: insert
-        key: "{{ .name }}"
-        value: "{{ .value }}"
-      {{- end }}
-      {{- if .Values.splunkPlatform.fieldNameConvention.renameFieldsSck }}
-      - key: cluster_name
-        from_attribute: k8s.cluster.name
-        action: upsert
-      {{- if not .Values.splunkPlatform.fieldNameConvention.keepOtelConvention }}
-      - key: k8s.cluster.name
-        action: delete
-      {{- end }}
-      {{- end }}
+    {{- include "splunk-otel-collector.agentResourceAttributes" (dict "values" .Values) | nindent 4 }}
+  {{- if $preserveMetricContainerID }}
+  resource/profiling_metrics:
+    {{- include "splunk-otel-collector.agentResourceAttributes" (dict "values" .Values "preserveContainerID" true) | nindent 4 }}
+  {{- end }}
 
   # Resource attributes specific to the agent itself.
   resource/add_agent_k8s:
@@ -1222,7 +1214,11 @@ service:
         - batch
         {{- end }}
         - resource_detection
+        {{- if $preserveMetricContainerID }}
+        - resource/profiling_metrics
+        {{- else }}
         - resource
+        {{- end }}
         {{- if not .Values.gateway.enabled }}
         {{- if .Values.splunkPlatform.fieldNameConvention.renameFieldsSck }}
         - transform/logs
@@ -1245,12 +1241,18 @@ service:
         {{- if (eq (include "splunk-otel-collector.o11yProfilingEnabled" .) "true") }}
         - splunk_hec/o11y
         {{- end }}
-        {{- if (eq (include "splunk-otel-collector.platformLogsViaOtlpEnabled" .) "true") }}
+        {{- if $splitPlatformLogs }}
+        - forward/platform_sck_logs
+        {{- else if (eq (include "splunk-otel-collector.platformLogsViaOtlpEnabled" .) "true") }}
         - {{ include "splunk-otel-collector.otlpPlatformLogsExporterName" . }}
         {{- else if (eq (include "splunk-otel-collector.platformLogsEnabled" .) "true") }}
         - splunk_hec/platform_logs
         {{- end }}
         {{- end }}
+
+    {{- if $splitPlatformLogs }}
+    {{- include "splunk-otel-collector.platformSckLogsPipeline" . | nindent 4 }}
+    {{- end }}
 
     {{- include "splunk-otel-collector.logsToMetricsAgentPipeline" . | nindent 4 }}
 
@@ -1326,12 +1328,20 @@ service:
     {{- end }}
 
     {{- if (eq (include "splunk-otel-collector.metricsEnabled" .) "true") }}
+    {{- if $enrichProfilingMetrics }}
+    {{- include "splunk-otel-collector.profilingMetricsPipelines" . | nindent 4 }}
+    {{- end }}
     # Default metrics pipeline.
     metrics:
       receivers:
         - host_metrics
         - kubelet_stats
+        {{- if $enrichProfilingMetrics }}
+        - forward/profiling_metrics
+        - routing/profiling_metrics
+        {{- else }}
         - otlp
+        {{- end }}
         {{- include "splunk-otel-collector.logsToMetricsAgentMetricReceivers" . | nindent 8 }}
         {{- if not .Values.featureGates.useControlPlaneMetricsHistogramData }}
         - receiver_creator
@@ -1347,7 +1357,11 @@ service:
         - transform/drop_server_attrs
         {{- end }}
         - resource_detection
+        {{- if $preserveMetricContainerID }}
+        - resource/profiling_metrics
+        {{- else }}
         - resource
+        {{- end }}
         {{/*
         The attribute `deployment.environment.name` is not being set on metrics sent to Splunk Observability because it's already synced as the `sf_environment` property.
         More details: https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/exporter/signalfxexporter#traces-configuration-correlation-only
@@ -1437,6 +1451,33 @@ service:
         - signalfx/histograms
     {{- end }}
     {{- end }}
+{{- end }}
+{{- define "splunk-otel-collector.agentResourceAttributes" -}}
+attributes:
+  - action: insert
+    key: k8s.node.name
+    value: "${K8S_NODE_NAME}"
+  {{- if .values.clusterName }}
+  - action: upsert
+    key: k8s.cluster.name
+    value: {{ .values.clusterName }}
+  {{- end }}
+  {{- range .values.extraAttributes.custom }}
+  {{- if not (and $.preserveContainerID (eq .name "container.id")) }}
+  - action: insert
+    key: "{{ .name }}"
+    value: "{{ .value }}"
+  {{- end }}
+  {{- end }}
+  {{- if .values.splunkPlatform.fieldNameConvention.renameFieldsSck }}
+  - key: cluster_name
+    from_attribute: k8s.cluster.name
+    action: upsert
+  {{- if not .values.splunkPlatform.fieldNameConvention.keepOtelConvention }}
+  - key: k8s.cluster.name
+    action: delete
+  {{- end }}
+  {{- end }}
 {{- end }}
 {{/*
 Discovery properties for the otel-collector agent

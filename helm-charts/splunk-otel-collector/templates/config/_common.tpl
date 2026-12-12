@@ -237,6 +237,39 @@ k8s_attributes:
     {{- end }}
 {{- end }}
 
+{{/* Protect the enriching processor's runtime identity after merging Collector config overrides. */}}
+{{- define "splunk-otel-collector.protectProfilingK8sAttributes" -}}
+{{- $processor := deepCopy (get .processors "k8s_attributes") -}}
+{{- $uidAssociation := dict "sources" (list (dict "from" "resource_attribute" "name" "k8s.pod.uid")) -}}
+{{- $associations := list $uidAssociation -}}
+{{- range $processor.pod_association -}}
+  {{- if not (deepEqual . $uidAssociation) -}}
+    {{- $associations = append $associations . -}}
+  {{- end -}}
+{{- end -}}
+{{- $_ := set $processor "pod_association" $associations -}}
+
+{{- range $kind := list "annotations" "labels" -}}
+  {{- if and $processor.extract (hasKey $processor.extract $kind) -}}
+    {{- $mappings := list -}}
+    {{- range get $processor.extract $kind -}}
+      {{- $tag := .tag_name | default "" -}}
+      {{- if not (has $tag (list "container.id" "k8s.container.restart_count")) -}}
+        {{- /* If expansion can yield a reserved name, use the Collector's namespaced default. */ -}}
+        {{- $prefix := first (splitList "$" $tag) -}}
+        {{- if and (contains "$" $tag) (or (hasPrefix $prefix "container.id") (hasPrefix $prefix "k8s.container.restart_count")) -}}
+          {{- $mappings = append $mappings (omit . "tag_name") -}}
+        {{- else -}}
+          {{- $mappings = append $mappings . -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+    {{- $_ := set $processor.extract $kind $mappings -}}
+  {{- end -}}
+{{- end -}}
+{{- $_ := set .processors "k8s_attributes" $processor -}}
+{{- end }}
+
 {{/*
 Common config for K8s attributes processor adding k8s metadata to metrics resource attributes.
 */}}
@@ -279,6 +312,136 @@ k8s_attributes/metrics:
         from: pod
 {{- end }}
 
+{{- define "splunk-otel-collector.hasCustomOtlpMetricsPipeline" -}}
+{{- $config := ternary .Values.gateway.config .Values.agent.config .Values.gateway.enabled | default dict -}}
+{{- $service := $config.service | default dict -}}
+{{- $pipelines := $service.pipelines | default dict -}}
+{{- $found := false -}}
+{{- range $name, $pipeline := $pipelines -}}
+  {{- if and (hasPrefix "metrics/" $name) (kindIs "map" $pipeline) -}}
+    {{- $receivers := get $pipeline "receivers" -}}
+    {{- if and (kindIs "slice" $receivers) (has "otlp" $receivers) -}}
+      {{- $found = true -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $found -}}
+{{- end }}
+
+{{- define "splunk-otel-collector.profilingMetricsEnabled" -}}
+{{- $config := ternary .Values.gateway.config .Values.agent.config .Values.gateway.enabled | default dict -}}
+{{- $service := $config.service | default dict -}}
+{{- $pipelines := $service.pipelines | default dict -}}
+{{- $metrics := $pipelines.metrics | default dict -}}
+{{- $requested := and .Values.splunkObservability.profilingMetricsContainerIdEnabled (eq (include "splunk-otel-collector.profilingEnabled" .) "true") (eq (include "splunk-otel-collector.o11yMetricsEnabled" .) "true") -}}
+{{- if and $requested (eq (include "splunk-otel-collector.hasCustomOtlpMetricsPipeline" .) "true") -}}
+  {{- fail "splunkObservability.profilingMetricsContainerIdEnabled cannot be used with a custom metrics/<name> pipeline that also receives otlp: the OTLP receiver would fan out the same metrics to both pipelines. Use a distinct receiver for the custom pipeline or disable this option." -}}
+{{- end -}}
+{{- /* An explicit receiver list replaces the chart's metrics intake and connector references. */ -}}
+{{- and $requested (not (hasKey $metrics "receivers")) -}}
+{{- end }}
+
+{{- define "splunk-otel-collector.profilingLogsPreserveContainerID" -}}
+{{- $config := ternary .Values.gateway.config .Values.agent.config .Values.gateway.enabled | default dict -}}
+{{- $service := $config.service | default dict -}}
+{{- $pipelines := $service.pipelines | default dict -}}
+{{- $logs := get $pipelines "logs" -}}
+{{- $fields := .Values.splunkPlatform.fieldNameConvention -}}
+{{- /* This wiring relies on the default logs processors and exporters. */ -}}
+{{- and (eq (include "splunk-otel-collector.profilingMetricsEnabled" .) "true") $fields.renameFieldsSck (not $fields.keepOtelConvention)
+    (or (not (hasKey $pipelines "logs")) (kindIs "map" $logs))
+    (not (hasKey ($logs | default dict) "processors")) (not (hasKey ($logs | default dict) "exporters")) -}}
+{{- end }}
+
+{{- define "splunk-otel-collector.platformSckLogsEnabled" -}}
+{{- and (eq (include "splunk-otel-collector.profilingLogsPreserveContainerID" .) "true") (eq (include "splunk-otel-collector.logsEnabled" .) "true") -}}
+{{- end }}
+
+{{- define "splunk-otel-collector.platformSckLogsProcessor" -}}
+resource/platform_sck:
+  attributes:
+    - key: container.id
+      action: delete
+{{- end }}
+
+{{- define "splunk-otel-collector.platformSckLogsPipeline" -}}
+logs/platform_sck:
+  receivers: [forward/platform_sck_logs]
+  processors: [resource/platform_sck]
+  exporters:
+    {{- if eq (include "splunk-otel-collector.platformLogsViaOtlpEnabled" .) "true" }}
+    - {{ include "splunk-otel-collector.otlpPlatformLogsExporterName" . }}
+    {{- else }}
+    - splunk_hec/platform_logs
+    {{- end }}
+{{- end }}
+
+{{- define "splunk-otel-collector.hasCustomContainerID" -}}
+{{- $found := false -}}
+{{- range .Values.extraAttributes.custom -}}
+  {{- if eq .name "container.id" -}}
+    {{- $found = true -}}
+  {{- end -}}
+{{- end -}}
+{{- $found -}}
+{{- end }}
+
+{{- define "splunk-otel-collector.profilingMetricsProcessor" -}}
+transform/profiling_metrics:
+  error_mode: ignore
+  metric_statements:
+    - context: resource
+      statements:
+        - 'delete_key(resource.attributes, "container.id") where not IsString(resource.attributes["container.id"]) or resource.attributes["container.id"] == ""'
+    - context: datapoint
+      statements:
+        # SignalFx combines resource and data-point attributes into the same dimension list.
+        - 'delete_key(datapoint.attributes, "container.id") where resource.attributes["container.id"] != nil or not IsString(datapoint.attributes["container.id"]) or datapoint.attributes["container.id"] == ""'
+transform/profiling_save_resource:
+  error_mode: propagate
+  metric_statements:
+    - context: resource
+      statements:
+        # Copy first so a sender attribute with the same key survives restoration.
+        - 'merge_maps(cache, resource.attributes, "upsert")'
+        - 'set(resource.attributes["splunk.profiling.original_resource_attributes"], cache)'
+transform/profiling_restore_resource:
+  error_mode: propagate
+  metric_statements:
+    - context: resource
+      statements:
+        # Keep the runtime ID from the shared processor and the sender's original dimensions.
+        - 'set(resource.attributes["splunk.profiling.original_resource_attributes"]["container.id"], resource.attributes["container.id"]) where IsString(resource.attributes["container.id"]) and resource.attributes["container.id"] != ""'
+        - 'merge_maps(cache, resource.attributes["splunk.profiling.original_resource_attributes"], "upsert")'
+        - 'set(resource.attributes, cache)'
+{{- end }}
+
+{{- define "splunk-otel-collector.profilingMetricsConnectors" -}}
+forward/profiling_metrics: {}
+routing/profiling_metrics:
+  default_pipelines: [metrics]
+  table:
+    # Route individual points so a sender-supplied data-point ID survives even
+    # when other points on the same resource need a Kubernetes lookup.
+    - context: datapoint
+      condition: >-
+        resource.attributes["container.id"] == nil and datapoint.attributes["container.id"] == nil
+        and IsString(resource.attributes["k8s.pod.uid"]) and resource.attributes["k8s.pod.uid"] != ""
+        and IsString(resource.attributes["k8s.container.name"]) and resource.attributes["k8s.container.name"] != ""
+      pipelines: [metrics/profiling_lookup]
+{{- end }}
+
+{{- define "splunk-otel-collector.profilingMetricsPipelines" -}}
+metrics/profiling_ingest:
+  receivers: [otlp]
+  processors: [transform/profiling_metrics]
+  exporters: [routing/profiling_metrics]
+metrics/profiling_lookup:
+  receivers: [routing/profiling_metrics]
+  processors: [transform/profiling_save_resource, k8s_attributes, transform/profiling_restore_resource]
+  exporters: [forward/profiling_metrics]
+{{- end }}
+
 {{/*
 Resource processor for logs manipulations
 */}}
@@ -319,8 +482,10 @@ resource/logs:
     {{- if not .Values.splunkPlatform.fieldNameConvention.keepOtelConvention }}
     - key: k8s.container.name
       action: delete
+    {{- if ne (include "splunk-otel-collector.profilingLogsPreserveContainerID" .) "true" }}
     - key: container.id
       action: delete
+    {{- end }}
     - key: k8s.pod.name
       action: delete
     - key: k8s.pod.uid

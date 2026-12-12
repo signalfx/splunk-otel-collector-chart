@@ -1,0 +1,71 @@
+clusterName: profiling-kind
+splunkObservability:
+  realm: CHANGEME
+  accessToken: CHANGEME
+  apiUrl: {{ .APIURL }}
+  ingestUrl: {{ .IngestURL }}
+  tracesEnabled: false
+  profilingEnabled: true
+  profilingMetricsContainerIdEnabled: true
+
+clusterReceiver:
+  enabled: false
+
+{{ if .RenameFieldsSck }}
+splunkPlatform:
+  endpoint: {{ .PlatformLogsURL }}
+  token: CHANGEME
+  logsEnabled: true
+  metricsEnabled: false
+  tracesEnabled: false
+  fieldNameConvention:
+    renameFieldsSck: true
+    keepOtelConvention: false
+logsCollection:
+  containers:
+    enabled: false
+{{ end }}
+
+{{ if or .EnrichAgent (not .Gateway) }}
+agent:
+  config:
+    {{ if .EnrichAgent }}
+    processors:
+      k8s_attributes:
+        passthrough: false
+    {{ end }}
+    {{ if not .Gateway }}
+    exporters:
+      splunk_hec/o11y:
+        endpoint: {{ .LogsURL }}
+    {{ end }}
+{{ end }}
+
+gateway:
+  enabled: {{ .Gateway }}
+  {{ if .Gateway }}
+  replicaCount: 1
+  resources:
+    limits:
+      cpu: 200m
+      memory: 256Mi
+  config:
+    processors:
+      k8s_attributes:
+        pod_association:
+          - sources:
+              - from: resource_attribute
+                name: k8s.pod.ip
+    exporters:
+      splunk_hec/o11y:
+        endpoint: {{ .LogsURL }}
+  {{ end }}
+
+extraAttributes:
+  custom:
+    - name: container.id
+      value: static-test-id
+  fromAnnotations:
+    - from: pod
+      key_regex: 'profiling-test\.example\.com/(.*)'
+      tag_name: '$$1'

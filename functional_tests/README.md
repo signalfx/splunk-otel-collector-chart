@@ -91,6 +91,24 @@ make functionaltest SUITE=functional
 kind delete cluster --name=kind
 ```
 
+## Profiling metric container IDs
+
+After building the Helm chart dependencies, run the local OTLP regression test with the Collector version pinned by the chart:
+
+```bash
+python3 functional_tests/profiling_metrics/verify.py /path/to/otelcol
+```
+
+The test runs the rendered agent and gateway transform, routing connector, and resource processors with synthetic inputs and a stand-in for a successful Kubernetes lookup. It checks sender ID precedence, malformed IDs, the pod UID and container name requirements, and which resource attributes survive the lookup. In the automated Kind suite, the Java workload sets `OTEL_RESOURCE_ATTRIBUTES` and omits `container.id`. The test checks that the JVM metric keeps the workload attribute, that the JVM metric and both profiling log types match the Kubernetes runtime ID, and that the shared processor starts one cache on the agent.
+
+The Kind `gateway` suite checks agent-to-gateway profiling with a static custom ID, an IP-based pod association override, and regex annotation mappings. It checks that a mismatched UID and an unknown container name leave the exported metric without a `container.id` dimension. It also checks that CPU and allocation profiles match the JVM metric's runtime ID when a forwarding agent enriches logs and when SCK field renaming runs on the agent or gateway. In both SCK configurations, a separate sink verifies the field on Splunk Platform logs is `container_id`.
+
+### Manual Kind restart test
+
+On Kind with containerd 2.3.1, a temporary, separately managed NRI injector supplied the runtime ID to the pinned Splunk Java agent before startup. A local Collector running the rendered metrics pipeline captured `jvm.memory.used`. The same pod kept its UID, its restart count advanced from `0` to `1`, and the exported ID matched the Kubernetes container ID on both runs. This test verified JVM metric export. Live Profiling UI correlation and production injector deployment are separate checks.
+
+To test Kubernetes lookup, enable `splunkObservability.profilingEnabled`, `splunkObservability.metricsEnabled`, and `splunkObservability.profilingMetricsContainerIdEnabled`. Send JVM metrics with resource attributes `k8s.pod.uid` and `k8s.container.name` and omit `container.id`. Compare the exported value with the bare ID from `status.containerStatuses[].containerID` before and after a restart in the same pod. Wait for the Collector's Kubernetes cache to see the replacement, then replay a point captured before the restart. Without a sender ID or restart count, that point receives the replacement container's ID. Replay it with the original ID to verify sender identity still takes precedence.
+
 ## Hosted cluster coverage
 
 Hosted functional tests install or upgrade the chart and validate collector

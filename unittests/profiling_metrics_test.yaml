@@ -1,0 +1,375 @@
+suite: splunk-otel-collector.profilingMetrics
+values:
+  - ./values/basic.yaml
+templates:
+  - configmap-agent.yaml
+  - configmap-gateway.yaml
+  - daemonset.yaml
+  - gateway-workload.yaml
+set:
+  splunkObservability.profilingEnabled: true
+  splunkObservability.profilingMetricsContainerIdEnabled: true
+postRenderer:
+  cmd: yq
+  args: [eval, '(select(.data.relay != null) | .data.relay) |= from_yaml', '-']
+tests:
+  - it: normalizes only incoming OTLP metrics on the agent without a gateway
+    template: configmap-agent.yaml
+    asserts:
+      - equal:
+          path: data.relay.service.pipelines["metrics/profiling_ingest"]
+          value:
+            receivers: [otlp]
+            processors: [transform/profiling_metrics]
+            exporters: [routing/profiling_metrics]
+      - contains:
+          path: data.relay.service.pipelines.metrics.receivers
+          content: forward/profiling_metrics
+      - equal:
+          path: data.relay.processors.k8s_attributes.filter.node_from_env_var
+          value: K8S_NODE_NAME
+      - contains:
+          path: data.relay.service.pipelines.logs.processors
+          content: k8s_attributes
+      - contains:
+          path: data.relay.service.pipelines["metrics/profiling_lookup"].processors
+          content: k8s_attributes
+
+  - it: leaves normalization to the gateway when enabled
+    template: configmap-agent.yaml
+    set:
+      gateway.enabled: true
+    asserts:
+      - notExists:
+          path: data.relay.processors["transform/profiling_metrics"]
+      - notExists:
+          path: data.relay.service.pipelines["metrics/profiling_lookup"]
+      - contains:
+          path: data.relay.service.pipelines.metrics.receivers
+          content: otlp
+
+  - it: normalizes the gateway OTLP metrics path
+    template: configmap-gateway.yaml
+    set:
+      gateway.enabled: true
+    asserts:
+      - equal:
+          path: data.relay.service.pipelines["metrics/profiling_ingest"]
+          value:
+            receivers: [otlp]
+            processors: [transform/profiling_metrics]
+            exporters: [routing/profiling_metrics]
+      - equal:
+          path: data.relay.service.pipelines.metrics.receivers
+          value: [forward/profiling_metrics, routing/profiling_metrics]
+      - contains:
+          path: data.relay.service.pipelines.metrics.exporters
+          content: signalfx
+
+  - it: drops malformed or empty IDs and gives valid resource IDs precedence
+    template: configmap-agent.yaml
+    asserts:
+      - equal:
+          path: data.relay.processors["transform/profiling_metrics"].metric_statements
+          value:
+            - context: resource
+              statements:
+                - 'delete_key(resource.attributes, "container.id") where not IsString(resource.attributes["container.id"]) or resource.attributes["container.id"] == ""'
+            - context: datapoint
+              statements:
+                - 'delete_key(datapoint.attributes, "container.id") where resource.attributes["container.id"] != nil or not IsString(datapoint.attributes["container.id"]) or datapoint.attributes["container.id"] == ""'
+
+  - it: only looks up missing IDs with an explicit pod UID and container name
+    set:
+      gateway.enabled: true
+    template: configmap-gateway.yaml
+    asserts:
+      - contains:
+          path: data.relay.service.pipelines.logs.processors
+          content: k8s_attributes
+      - equal:
+          path: data.relay.processors.k8s_attributes.pod_association[0].sources[0].name
+          value: k8s.pod.uid
+      - equal:
+          path: data.relay.service.pipelines["metrics/profiling_lookup"]
+          value:
+            receivers: [routing/profiling_metrics]
+            processors: [transform/profiling_save_resource, k8s_attributes, transform/profiling_restore_resource]
+            exporters: [forward/profiling_metrics]
+      - equal:
+          path: data.relay.connectors["routing/profiling_metrics"].default_pipelines
+          value: [metrics]
+
+  - it: enables the shared cache on the agent while preserving other feature gates
+    template: daemonset.yaml
+    set:
+      agent.featureGates: -processor.k8sattributes.ShareProcessorBetweenPipelines,exporter.signalfx.consumeEntityEvents
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --feature-gates=exporter.signalfx.consumeEntityEvents,processor.k8sattributes.ShareProcessorBetweenPipelines
+
+  - it: enables the shared cache on the gateway
+    template: gateway-workload.yaml
+    set:
+      gateway.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --feature-gates=processor.k8sattributes.ShareProcessorBetweenPipelines
+
+  - it: leaves the shared cache flag off when enrichment happens on the gateway
+    template: daemonset.yaml
+    set:
+      gateway.enabled: true
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --feature-gates=processor.k8sattributes.ShareProcessorBetweenPipelines
+
+  - it: prevents Kubernetes metadata mappings from supplying runtime IDs or restart counts
+    template: configmap-agent.yaml
+    set:
+      extraAttributes.fromLabels:
+        - {key: configured-id, tag_name: container.id, from: pod}
+        - {key: app, from: pod}
+      extraAttributes.fromAnnotations:
+        - {key: example.com/restarts, tag_name: k8s.container.restart_count, from: pod}
+    asserts:
+      - equal:
+          path: data.relay.processors.k8s_attributes.extract.labels
+          value: [{key: app, from: pod}]
+      - notContains:
+          path: data.relay.processors.k8s_attributes.extract.annotations
+          content: {key: example.com/restarts, tag_name: k8s.container.restart_count, from: pod}
+
+  - it: keeps pod UID first while preserving the gateway's custom association rules
+    template: configmap-gateway.yaml
+    set:
+      gateway.enabled: true
+      gateway.config.processors.k8s_attributes.pod_association:
+        - sources: [{from: resource_attribute, name: k8s.pod.ip}]
+    asserts:
+      - equal:
+          path: data.relay.processors.k8s_attributes.pod_association
+          value:
+            - sources: [{from: resource_attribute, name: k8s.pod.uid}]
+            - sources: [{from: resource_attribute, name: k8s.pod.ip}]
+
+  - it: protects runtime identifiers when a forwarding agent enriches logs
+    template: configmap-agent.yaml
+    set:
+      gateway.enabled: true
+      agent.config.processors.k8s_attributes.passthrough: false
+      agent.config.processors.k8s_attributes.pod_association:
+        - sources: [{from: resource_attribute, name: k8s.pod.ip}]
+      agent.config.processors.k8s_attributes.extract.annotations:
+        - {key_regex: 'example.com/(.*)', tag_name: '$$1', from: pod}
+    asserts:
+      - equal:
+          path: data.relay.processors.k8s_attributes.passthrough
+          value: false
+      - equal:
+          path: data.relay.processors.k8s_attributes.pod_association
+          value:
+            - sources: [{from: resource_attribute, name: k8s.pod.uid}]
+            - sources: [{from: resource_attribute, name: k8s.pod.ip}]
+      - equal:
+          path: data.relay.processors.k8s_attributes.extract.annotations
+          value:
+            - {key_regex: 'example.com/(.*)', from: pod}
+
+  - it: keeps the canonical ID for agent profiling while renaming Platform log fields
+    template: configmap-agent.yaml
+    set: &sckValues
+      splunkPlatform.endpoint: https://platform.example.com:8088
+      splunkPlatform.token: test
+      splunkPlatform.fieldNameConvention.renameFieldsSck: true
+      splunkPlatform.fieldNameConvention.keepOtelConvention: false
+    asserts: &sckSplitAssertions
+      - notContains:
+          path: data.relay.processors["resource/logs"].attributes
+          content: {key: container.id, action: delete}
+      - contains:
+          path: data.relay.processors["resource/logs"].attributes
+          content: {key: container_id, from_attribute: container.id, action: upsert}
+      - equal:
+          path: data.relay.service.pipelines.logs.exporters
+          value: [splunk_hec/o11y, forward/platform_sck_logs]
+      - equal:
+          path: data.relay.service.pipelines["logs/platform_sck"]
+          value:
+            receivers: [forward/platform_sck_logs]
+            processors: [resource/platform_sck]
+            exporters: [splunk_hec/platform_logs]
+      - equal:
+          path: data.relay.processors["resource/platform_sck"].attributes
+          value: [{key: container.id, action: delete}]
+
+  - it: keeps the canonical ID for gateway profiling while renaming Platform log fields
+    template: configmap-gateway.yaml
+    set:
+      <<: *sckValues
+      gateway.enabled: true
+    asserts: *sckSplitAssertions
+
+  - it: preserves explicit log exporter overrides without an unused SCK connector
+    template: configmap-agent.yaml
+    set:
+      <<: *sckValues
+      agent.config.service.pipelines.logs.exporters: [splunk_hec/platform_logs]
+    asserts:
+      - equal:
+          path: data.relay.service.pipelines.logs.exporters
+          value: [splunk_hec/platform_logs]
+      - contains:
+          path: data.relay.processors["resource/logs"].attributes
+          content: {key: container.id, action: delete}
+      - notExists:
+          path: data.relay.connectors["forward/platform_sck_logs"]
+
+  - it: namespaces ambiguous regex mappings and preserves safe aliases in the effective gateway config
+    template: configmap-gateway.yaml
+    set:
+      gateway.enabled: true
+      gateway.config.processors.k8s_attributes.extract.annotations:
+        - {key_regex: 'example.com/(.*)', tag_name: '$$1', from: pod}
+        - {key_regex: 'example.com/(.*)', tag_name: 'example.$$1', from: pod}
+    asserts:
+      - equal:
+          path: data.relay.processors.k8s_attributes.extract.annotations
+          value:
+            - {key_regex: 'example.com/(.*)', from: pod}
+            - {key_regex: 'example.com/(.*)', tag_name: 'example.$$1', from: pod}
+
+  - it: leaves metrics normalization disabled unless explicitly opted in
+    template: configmap-agent.yaml
+    set:
+      splunkObservability.profilingMetricsContainerIdEnabled: false
+    asserts:
+      - notExists:
+          path: data.relay.connectors["forward/profiling_metrics"]
+      - contains:
+          path: data.relay.service.pipelines.metrics.receivers
+          content: otlp
+
+  - it: leaves metrics normalization disabled when profiling is off
+    template: configmap-agent.yaml
+    set:
+      splunkObservability.profilingEnabled: false
+    asserts:
+      - notExists:
+          path: data.relay.connectors["forward/profiling_metrics"]
+
+  - it: leaves metrics normalization disabled when Observability metrics are off
+    template: configmap-gateway.yaml
+    set:
+      gateway.enabled: true
+      splunkObservability.metricsEnabled: false
+    asserts:
+      - notExists:
+          path: data.relay.connectors["forward/profiling_metrics"]
+
+  - it: preserves explicit metrics receiver overrides without dangling connectors
+    template: configmap-gateway.yaml
+    set:
+      gateway.enabled: true
+      gateway.config.service.pipelines.metrics.receivers: [otlp]
+    asserts:
+      - equal:
+          path: data.relay.service.pipelines.metrics.receivers
+          value: [otlp]
+      - notExists:
+          path: data.relay.connectors["forward/profiling_metrics"]
+
+  - it: ignores a custom container ID for agent metrics
+    template: configmap-agent.yaml
+    set: &customContainerID
+      extraAttributes.custom:
+        - name: container.id
+          value: static-id
+        - name: test.custom
+          value: preserved
+    asserts: &agentCustomContainerIDAssertions
+      - contains:
+          path: data.relay.service.pipelines.metrics.processors
+          content: resource/profiling_metrics
+      - notContains:
+          path: data.relay.service.pipelines.metrics.processors
+          content: resource
+      - equal:
+          path: data.relay.processors["resource/profiling_metrics"].attributes
+          value:
+            - {action: insert, key: k8s.node.name, value: "${K8S_NODE_NAME}"}
+            - {action: upsert, key: k8s.cluster.name, value: test}
+            - {action: insert, key: test.custom, value: preserved}
+      - contains:
+          path: data.relay.processors.resource.attributes
+          content: {action: insert, key: container.id, value: static-id}
+
+  - it: prevents the agent from stamping a custom container ID before gateway normalization
+    template: configmap-agent.yaml
+    set:
+      <<: *customContainerID
+      gateway.enabled: true
+    asserts: *agentCustomContainerIDAssertions
+
+  - it: excludes the static ID from logs forwarded to the gateway
+    template: configmap-agent.yaml
+    set:
+      <<: *customContainerID
+      gateway.enabled: true
+    asserts:
+      - contains:
+          path: data.relay.service.pipelines.logs.processors
+          content: resource/profiling_metrics
+      - notContains:
+          path: data.relay.service.pipelines.logs.processors
+          content: resource
+
+  - it: ignores a custom container ID for gateway metrics and preserves other attributes
+    template: configmap-gateway.yaml
+    set:
+      <<: *customContainerID
+      gateway.enabled: true
+    asserts:
+      - contains:
+          path: data.relay.service.pipelines.metrics.processors
+          content: resource/profiling_metrics
+      - notContains:
+          path: data.relay.service.pipelines.metrics.processors
+          content: resource/add_custom_attrs
+      - equal:
+          path: data.relay.processors["resource/profiling_metrics"].attributes
+          value:
+            - {action: upsert, key: test.custom, value: preserved}
+      - contains:
+          path: data.relay.processors["resource/add_custom_attrs"].attributes
+          content: {action: upsert, key: container.id, value: static-id}
+
+  - it: skips the gateway custom resource processor when container ID is the only entry
+    template: configmap-gateway.yaml
+    set:
+      gateway.enabled: true
+      extraAttributes.custom:
+        - name: container.id
+          value: static-id
+    asserts:
+      - notContains:
+          path: data.relay.service.pipelines.metrics.processors
+          content: resource/add_custom_attrs
+      - notExists:
+          path: data.relay.processors["resource/profiling_metrics"]
+
+  - it: retains custom container IDs on gateway metrics when the feature is off
+    template: configmap-gateway.yaml
+    set:
+      <<: *customContainerID
+      gateway.enabled: true
+      splunkObservability.profilingMetricsContainerIdEnabled: false
+    asserts:
+      - contains:
+          path: data.relay.service.pipelines.metrics.processors
+          content: resource/add_custom_attrs
+      - notExists:
+          path: data.relay.processors["resource/profiling_metrics"]

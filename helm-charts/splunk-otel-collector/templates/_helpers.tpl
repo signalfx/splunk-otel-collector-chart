@@ -506,9 +506,26 @@ Build the collector feature gates string for cluster receiver.
 {{- join "," $gates -}}
 {{- end -}}
 
-{{/*
-Build the collector feature gates string for gateway.
-*/}}
+{{- define "splunk-otel-collector.enableK8sAttributeCacheSharing" -}}
+{{- $sharingGate := "processor.k8sattributes.ShareProcessorBetweenPipelines" -}}
+{{- $gates := list -}}
+{{- range (splitList "," .) -}}
+  {{- if and . (ne (trimAll "+-" .) $sharingGate) -}}
+    {{- $gates = append $gates . -}}
+  {{- end -}}
+{{- end -}}
+{{- join "," (append $gates $sharingGate) -}}
+{{- end -}}
+
+{{- define "splunk-otel-collector.agentFeatureGates" -}}
+{{- if and (not .Values.gateway.enabled) (eq (include "splunk-otel-collector.profilingMetricsEnabled" .) "true") -}}
+{{- include "splunk-otel-collector.enableK8sAttributeCacheSharing" (.Values.agent.featureGates | default "") -}}
+{{- else -}}
+{{- .Values.agent.featureGates -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Build the Collector feature gates string for the gateway. */}}
 {{- define "splunk-otel-collector.gatewayFeatureGates" -}}
 {{- $gates := list -}}
 {{- with .Values.gateway.featureGates -}}
@@ -517,7 +534,11 @@ Build the collector feature gates string for gateway.
 {{- if and (eq (include "splunk-otel-collector.k8sEntityEventsForPropertiesEnabled" .) "true") (eq (include "splunk-otel-collector.clusterReceiverThroughGateway" .) "true") -}}
 {{- $gates = append $gates "exporter.signalfx.consumeEntityEvents" -}}
 {{- end -}}
+{{- if eq (include "splunk-otel-collector.profilingMetricsEnabled" .) "true" -}}
+{{- include "splunk-otel-collector.enableK8sAttributeCacheSharing" (join "," $gates) -}}
+{{- else -}}
 {{- join "," $gates -}}
+{{- end -}}
 {{- end -}}
 
 {{/*
