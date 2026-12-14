@@ -82,6 +82,10 @@ runs:
       run: |
         kubectl get csr -o=jsonpath='{range.items[?(@.spec.signerName=="kubernetes.io/kubelet-serving")]}{.metadata.name}{" "}{end}' | xargs kubectl certificate approve
 
+    - name: Set kindnet resource limits
+      shell: bash
+      run: ci_scripts/kind-set-kindnet-limits.sh
+
     - name: Download chart to use as a base for the upgrade
       if: inputs.mode == 'upgrade'
       shell: bash

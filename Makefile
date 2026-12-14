@@ -321,6 +321,8 @@ kind-setup: ## Create kind cluster for functional testing
 	@echo "Setting up cluster dependencies..."
 	@echo "Approving kubelet TLS server certificates..."
 	kubectl --kubeconfig=$(KUBECONFIG_TEST) get csr -o=jsonpath='{range.items[?(@.spec.signerName=="kubernetes.io/kubelet-serving")]}{.metadata.name}{" "}{end}' | xargs -r kubectl --kubeconfig=$(KUBECONFIG_TEST) certificate approve
+	@echo "Setting kindnet resource limits..."
+	KUBECONFIG=$(KUBECONFIG_TEST) ci_scripts/kind-set-kindnet-limits.sh
 	@echo "Updating helm dependencies..."
 	$(MAKE) dep-update
 	@echo "=== Kind cluster setup complete ==="
