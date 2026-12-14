@@ -6,7 +6,7 @@ require (
 	github.com/client9/misspell v0.3.4
 	github.com/daixiang0/gci v0.14.0
 	github.com/golangci/golangci-lint/v2 v2.15.0
-	go.opentelemetry.io/build-tools/chloggen v0.31.0
+	go.opentelemetry.io/build-tools/chloggen v0.32.0
 	golang.org/x/tools v0.53.0
 	golang.org/x/vuln v1.10.0
 	mvdan.cc/gofumpt v0.12.0
