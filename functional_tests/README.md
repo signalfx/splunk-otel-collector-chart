@@ -23,7 +23,7 @@ Expected telemetry and environment-specific chart values are under
 
 ## Setup
 
-Kind v0.32.0 or newer is required for the Kubernetes 1.36 node image and
+Kind v0.33.0 or newer is required for the Kubernetes 1.37 node image and
 for loading locally built images into that cluster.
 
 ### Option 1: Make cmd
@@ -66,7 +66,7 @@ If you prefer to run commands directly:
 # Set up environment variables
 export KUBECONFIG=/tmp/kube-config-splunk-otel-collector-chart-functional-testing
 export KUBE_TEST_ENV=kind
-export K8S_VERSION=v1.36.1
+export K8S_VERSION=v1.37.0
 
 # Create kind cluster with functional test configuration
 kind create cluster \
@@ -177,7 +177,7 @@ make functionaltest
 make functionaltest SUITE=histogram
 
 # Run with specific environment variables
-KUBE_TEST_ENV=kind K8S_VERSION=v1.36.1 make functionaltest SUITE=functional
+KUBE_TEST_ENV=kind K8S_VERSION=v1.37.0 make functionaltest SUITE=functional
 
 # Update expected test results
 UPDATE_EXPECTED_RESULTS=true make functionaltest SUITE=functional
