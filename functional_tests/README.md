@@ -78,6 +78,9 @@ kind create cluster \
 # Approve TLS certificates
 kubectl get csr -o=jsonpath='{range.items[?(@.spec.signerName=="kubernetes.io/kubelet-serving")]}{.metadata.name}{" "}{end}' | xargs kubectl certificate approve
 
+# Set kindnet resource limits (needed for the v1.37 node image)
+ci_scripts/kind-set-kindnet-limits.sh
+
 # Update helm dependencies
 make dep-update
 
