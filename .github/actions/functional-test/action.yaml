@@ -21,7 +21,7 @@ inputs:
     required: false
     default: ''
   k8s-version:
-    description: 'Kubernetes version for the kind cluster (e.g. v1.36.1)'
+    description: 'Kubernetes version for the kind cluster (e.g. v1.37.0)'
     required: true
   ip-family:
     description: 'IP family for the kind cluster: ipv4 or ipv6'
@@ -71,7 +71,7 @@ runs:
     - name: Create kind cluster
       uses: helm/kind-action@ef37e7f390d99f746eb8b610417061a60e82a6cc # v1.14.0
       with:
-        version: v0.32.0
+        version: v0.33.0
         node_image: kindest/node:${{ inputs.k8s-version }}
         kubectl_version: ${{ inputs.k8s-version }}
         cluster_name: kind
@@ -81,6 +81,10 @@ runs:
       shell: bash
       run: |
         kubectl get csr -o=jsonpath='{range.items[?(@.spec.signerName=="kubernetes.io/kubelet-serving")]}{.metadata.name}{" "}{end}' | xargs kubectl certificate approve
+
+    - name: Set kindnet resource limits
+      shell: bash
+      run: ci_scripts/kind-set-kindnet-limits.sh
 
     - name: Download chart to use as a base for the upgrade
       if: inputs.mode == 'upgrade'

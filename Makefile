@@ -303,7 +303,7 @@ generate-crd-schemas: ## Generate JSON schemas from operator CRDs for kubeconfor
 # Configuration for Kind cluster management
 KUBECONFIG_TEST ?= /tmp/kube-config-splunk-otel-collector-chart-functional-testing
 KIND_CLUSTER_NAME ?= kind
-K8S_VERSION ?= v1.36.1
+K8S_VERSION ?= v1.37.0
 
 .PHONY: kind-setup
 kind-setup: ## Create kind cluster for functional testing
@@ -321,6 +321,8 @@ kind-setup: ## Create kind cluster for functional testing
 	@echo "Setting up cluster dependencies..."
 	@echo "Approving kubelet TLS server certificates..."
 	kubectl --kubeconfig=$(KUBECONFIG_TEST) get csr -o=jsonpath='{range.items[?(@.spec.signerName=="kubernetes.io/kubelet-serving")]}{.metadata.name}{" "}{end}' | xargs -r kubectl --kubeconfig=$(KUBECONFIG_TEST) certificate approve
+	@echo "Setting kindnet resource limits..."
+	KUBECONFIG=$(KUBECONFIG_TEST) ci_scripts/kind-set-kindnet-limits.sh
 	@echo "Updating helm dependencies..."
 	$(MAKE) dep-update
 	@echo "=== Kind cluster setup complete ==="
