@@ -6,10 +6,10 @@ metadata:
   name: default-obi
   namespace: default
   labels:
-    helm.sh/chart: obi-0.16.7
+    helm.sh/chart: obi-0.16.8
     app.kubernetes.io/name: obi
     app.kubernetes.io/instance: default
-    app.kubernetes.io/version: "v1.0.0"
+    app.kubernetes.io/version: "v1.0.1"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: obi
     app.kubernetes.io/component: workload
@@ -23,13 +23,13 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 514d370a3d320263ad7aaefcc3f5edc35c2c3c67d6cf4ee7679d0e1f1515f62f
+        checksum/config: 99b4308c9372fcb5f6a5406bae704ccd67215be246ff2d2fefeec0d5b1feba98
         
       labels:
-        helm.sh/chart: obi-0.16.7
+        helm.sh/chart: obi-0.16.8
         app.kubernetes.io/name: obi
         app.kubernetes.io/instance: default
-        app.kubernetes.io/version: "v1.0.0"
+        app.kubernetes.io/version: "v1.0.1"
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/part-of: obi
         app.kubernetes.io/component: workload
@@ -45,7 +45,7 @@ spec:
       initContainers:
       containers:
         - name: ebpf-instrument
-          image: ghcr.io/open-telemetry/opentelemetry-ebpf-instrumentation/ebpf-instrument:v1.0.0
+          image: ghcr.io/open-telemetry/opentelemetry-ebpf-instrumentation/ebpf-instrument:v1.0.1
           imagePullPolicy: IfNotPresent
           securityContext:
             privileged: true
