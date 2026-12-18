@@ -442,8 +442,16 @@ The complete agent connectors section is kept here because the top-level YAML ke
 with Secure App routing.
 */}}
 {{- define "splunk-otel-collector.logsToMetricsAgentConnectors" -}}
-{{- if or .Values.splunkObservability.secureAppEnabled (eq (include "splunk-otel-collector.dbMonitoringEnabled" .) "true") (eq (include "splunk-otel-collector.logsToMetricsEnabled" .) "true") }}
+{{- $enrichProfilingMetrics := and (not .Values.gateway.enabled) (eq (include "splunk-otel-collector.profilingMetricsEnabled" .) "true") }}
+{{- $splitPlatformLogs := and (not .Values.gateway.enabled) (eq (include "splunk-otel-collector.platformSckLogsEnabled" .) "true") }}
+{{- if or $enrichProfilingMetrics $splitPlatformLogs .Values.splunkObservability.secureAppEnabled (eq (include "splunk-otel-collector.dbMonitoringEnabled" .) "true") (eq (include "splunk-otel-collector.logsToMetricsEnabled" .) "true") }}
 connectors:
+  {{- if $splitPlatformLogs }}
+  forward/platform_sck_logs: {}
+  {{- end }}
+  {{- if $enrichProfilingMetrics }}
+  {{- include "splunk-otel-collector.profilingMetricsConnectors" . | nindent 2 }}
+  {{- end }}
   {{- if or .Values.splunkObservability.secureAppEnabled (eq (include "splunk-otel-collector.dbMonitoringEnabled" .) "true") }}
   routing/logs:
     {{- if or (eq (include "splunk-otel-collector.logsEnabled" .) "true") (eq (include "splunk-otel-collector.profilingEnabled" .) "true") }}
