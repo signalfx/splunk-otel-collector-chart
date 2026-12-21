@@ -92,12 +92,9 @@ data:
         metadata_keys:
         - X-SF-Token
       filter/logs:
-        logs:
-          exclude:
-            match_type: strict
-            resource_attributes:
-            - key: splunk.com/exclude
-              value: "true"
+        error_mode: ignore
+        log_conditions:
+        - resource.attributes["splunk.com/exclude"] == "true"
       k8s_attributes:
         extract:
           annotations:
