@@ -10,13 +10,10 @@ agent:
         endpoint: 192.168.0.10:4317
         tls:
           insecure: true
-      signalfx:
-        ingest_url: http://192.168.0.10:9943
-        api_url: http://192.168.0.10:6060
     service:
       pipelines:
         traces:
-          exporters: [otlp_grpc, signalfx]
+          exporters: [otlp_grpc]
         metrics:
           exporters: [otlp_grpc]
 
