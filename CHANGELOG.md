@@ -11,7 +11,7 @@ This Splunk OpenTelemetry Collector for Kubernetes release adopts the [Splunk Op
 ### 💡 Enhancements 💡
 
 - `chart`: Bump TargetAllocator to 0.165.1 in helm-charts/splunk-otel-collector/Chart.yaml ([#2751](https://github.com/signalfx/splunk-otel-collector-chart/pull/2751))
-- `chart`: Bump obi to 0.16.8 in helm-charts/splunk-otel-collector/Chart.yaml ([#2752](https://github.com/signalfx/splunk-otel-collector-chart/pull/2752),[#2761](https://github.com/signalfx/splunk-otel-collector-chart/pull/#2761))
+- `chart`: Bump obi to 0.16.8 in helm-charts/splunk-otel-collector/Chart.yaml ([#2752](https://github.com/signalfx/splunk-otel-collector-chart/pull/2752), [#2761](https://github.com/signalfx/splunk-otel-collector-chart/pull/2761))
 
 ## [0.166.0] - 2026-12-04
 
