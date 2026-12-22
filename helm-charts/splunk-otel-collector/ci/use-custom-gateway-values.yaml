@@ -16,7 +16,7 @@ agent:
     service:
       pipelines:
         traces:
-          exporters: [otlp_grpc, signalfx]
+          exporters: [otlp_grpc]
         metrics:
           exporters: [otlp_grpc]
 

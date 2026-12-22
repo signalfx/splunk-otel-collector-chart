@@ -386,12 +386,13 @@ Filter logs processor
 {{- define "splunk-otel-collector.filterLogsProcessors" -}}
 # Drop logs coming from pods and namespaces with splunk.com/exclude annotation.
 filter/logs:
-  logs:
-    {{ .Values.logsCollection.containers.useSplunkIncludeAnnotation | ternary "include" "exclude" }}:
-      match_type: strict
-      resource_attributes:
-        - key: {{ include "splunk-otel-collector.filterAttr" . }}
-          value: "true"
+  error_mode: ignore
+  log_conditions:
+  {{- if .Values.logsCollection.containers.useSplunkIncludeAnnotation }}
+    - 'resource.attributes["splunk.com/include"] != "true"'
+  {{- else }}
+    - 'resource.attributes["splunk.com/exclude"] == "true"'
+  {{- end }}
 {{- end }}
 
 {{/*

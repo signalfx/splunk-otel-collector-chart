@@ -4,6 +4,20 @@
 <!-- For unreleased changes, see entries in .chloggen -->
 <!-- next version -->
 
+## [0.167.0] - 2026-12-19
+
+This Splunk OpenTelemetry Collector for Kubernetes release adopts the [Splunk OpenTelemetry Collector v0.167.0](https://github.com/signalfx/splunk-otel-collector/releases/tag/v0.167.0).
+
+### 💡 Enhancements 💡
+
+- `chart`: Bump TargetAllocator to 0.165.1 in helm-charts/splunk-otel-collector/Chart.yaml ([#2751](https://github.com/signalfx/splunk-otel-collector-chart/pull/2751))
+- `chart`: Bump obi to 0.16.8 in helm-charts/splunk-otel-collector/Chart.yaml ([#2752](https://github.com/signalfx/splunk-otel-collector-chart/pull/2752), [#2761](https://github.com/signalfx/splunk-otel-collector-chart/pull/2761))
+- `operator`: Bump dotnet to v1.19.0 in helm-charts/splunk-otel-collector/values.yaml ([#2765](https://github.com/signalfx/splunk-otel-collector-chart/pull/2765))
+
+### 🧰 Bug fixes 🧰
+
+- `agent`: Migrate the built-in log filter and `add-filter-processor` example to OTTL syntax required by Collector 0.167.0.
+
 ## [0.166.0] - 2026-12-04
 
 This Splunk OpenTelemetry Collector for Kubernetes release adopts the [Splunk OpenTelemetry Collector v0.166.0](https://github.com/signalfx/splunk-otel-collector/releases/tag/v0.166.0).
