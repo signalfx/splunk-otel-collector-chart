@@ -15,7 +15,7 @@ This Splunk OpenTelemetry Collector for Kubernetes release adopts the [Splunk Op
 
 ### 🧰 Bug fixes 🧰
 
-- `agent`: Update the log filter to OTTL syntax required by Collector 0.167.0.
+- `agent`: Migrate the built-in log filter and `add-filter-processor` example to OTTL syntax required by Collector 0.167.0.
 
 ## [0.166.0] - 2026-12-04
 

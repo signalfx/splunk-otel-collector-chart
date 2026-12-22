@@ -1,5 +1,33 @@
 # Upgrade guidelines
 
+## 0.166.0 to 0.167.0
+
+### Custom log filters must use OTTL conditions
+
+Collector 0.167.0 removes the legacy `include` and `exclude` configuration from
+the filter processor. If you override the built-in `filter/logs` processor in
+`agent.config` or `gateway.config`, migrate its rules to `log_conditions` and
+remove the old `logs` block. The chart replaces the full `log_conditions` list
+when you override it, so include the annotation condition used by your chart
+configuration:
+
+- With the default exclude mode, include
+  `resource.attributes["splunk.com/exclude"] == "true"`.
+- With `logsCollection.containers.useSplunkIncludeAnnotation: true`, include
+  `resource.attributes["splunk.com/include"] != "true"`.
+
+See the [Collector 0.167.0 release notes](https://github.com/signalfx/splunk-otel-collector/releases/tag/v0.167.0)
+for details.
+
+### Kubelet CPU usage always uses scrape-based rates
+
+Collector 0.167.0 makes scrape-based kubelet CPU usage permanent. If you
+previously disabled it, remove
+`-receiver.kubeletstats.cpuUsageScrapeBased` from `agent.featureGates` and
+`clusterReceiver.featureGates` wherever it appears. The Collector no longer
+accepts this disable flag and fails to start when it is passed. See the
+[Collector 0.167.0 release notes](https://github.com/signalfx/splunk-otel-collector/releases/tag/v0.167.0).
+
 ## 0.165.0 to 0.166.0
 
 ### Breaking: .NET 8 and 9 auto-instrumentation support removed

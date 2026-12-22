@@ -99,56 +99,33 @@ data:
         metadata_keys:
         - X-SF-Token
       filter/exclude_all_telemetry_data_from_namespace:
-        logs:
-          exclude:
-            match_type: regexp
-            resource_attributes:
-            - key: k8s.namespace.name
-              value: ^(namespaceX)$
-        metrics:
-          exclude:
-            match_type: regexp
-            resource_attributes:
-            - key: k8s.namespace.name
-              value: ^(namespaceX)$
-        traces:
-          span:
-          - attributes["k8s.namespace.name"] != "namespaceX"
+        error_mode: ignore
+        log_conditions:
+        - resource.attributes["k8s.namespace.name"] == "namespaceX"
+        metric_conditions:
+        - resource.attributes["k8s.namespace.name"] == "namespaceX"
+        trace_conditions:
+        - resource.attributes["k8s.namespace.name"] == "namespaceX"
       filter/exclude_logs_from_node:
-        logs:
-          exclude:
-            match_type: regexp
-            resource_attributes:
-            - key: k8s.node.name
-              value: ^(nodeNameX)$
+        error_mode: ignore
+        log_conditions:
+        - IsMatch(resource.attributes["k8s.node.name"], "^(nodeNameX)$")
       filter/exclude_logs_from_pod:
-        logs:
-          exclude:
-            match_type: regexp
-            resource_attributes:
-            - key: k8s.pod.name
-              value: ^(podNameX)$
+        error_mode: ignore
+        log_conditions:
+        - IsMatch(resource.attributes["k8s.pod.name"], "^(podNameX)$")
       filter/exclude_metrics_from_cluster:
-        metrics:
-          exclude:
-            match_type: regexp
-            resource_attributes:
-            - key: k8s.cluster.name
-              value: ^(clusterX)$
+        error_mode: ignore
+        metric_conditions:
+        - resource.attributes["k8s.cluster.name"] == "clusterX"
       filter/exclude_metrics_from_container:
-        metrics:
-          exclude:
-            match_type: regexp
-            resource_attributes:
-            - key: k8s.container.name
-              value: ^(containerXName|containerYName)$
+        error_mode: ignore
+        metric_conditions:
+        - IsMatch(resource.attributes["k8s.container.name"], "^(containerXName|containerYName)$")
       filter/exclude_spans_from_traces_from_container:
-        spans:
-          exclude:
-            attributes:
-            - key: k8s.container.name
-              value: ^(containerXName|containerYName)$
-            match_type: regexp
+        error_mode: ignore
+        trace_conditions:
+        - IsMatch(span.attributes["k8s.container.name"], "^(containerXName|containerYName)$")
       filter/logs:
         error_mode: ignore
         log_conditions:
