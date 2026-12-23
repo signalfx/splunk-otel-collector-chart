@@ -149,8 +149,8 @@ spec:
         args:
         {{- end }}
         - --config=/conf/relay.yaml
-        {{- if .Values.agent.featureGates }}
-        - --feature-gates={{ .Values.agent.featureGates }}
+        {{- with include "splunk-otel-collector.agentFeatureGates" . }}
+        - --feature-gates={{ . }}
         {{- end }}
         {{- if and .Values.agent.discovery.enabled }}
         - --discovery

@@ -235,6 +235,13 @@ splunkObservability:
   # If you don't use AlwaysOn Profiling for Splunk APM, you can leave this disabled.
   profilingEnabled: false
 
+  # Opt in to normalizing and populating container.id on OTLP metrics for profiling correlation.
+  # Requires profiling, Observability metrics, and the chart's default metrics receivers.
+  # Prefers the sender's resource or data-point ID. Looks up missing IDs by pod UID and container name.
+  # Delayed points without a restart count can receive the latest container run's ID.
+  # Changing the exported ID can change metric time series.
+  profilingMetricsContainerIdEnabled: false
+
   # Enables Secure Application features
   secureAppEnabled: false
 

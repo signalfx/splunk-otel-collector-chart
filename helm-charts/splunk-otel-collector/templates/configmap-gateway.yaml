@@ -20,6 +20,9 @@ metadata:
 data:
   relay: |
     {{- $defaultConfig := include "splunk-otel-collector.gatewayConfig" . | fromYaml }}
-    {{- $chartConfig := .Values.gateway.config | mustMergeOverwrite $defaultConfig | toYaml }}
-    {{- include "splunk-otel-collector.collectorConfigMapRelay" (dict "root" . "configMapName" $configMapName "chartConfig" $chartConfig "managed" $remoteManagementConfigManaged) | nindent 4 }}
+    {{- $chartConfig := .Values.gateway.config | mustMergeOverwrite $defaultConfig }}
+    {{- if eq (include "splunk-otel-collector.profilingMetricsEnabled" .) "true" }}
+    {{- include "splunk-otel-collector.protectProfilingK8sAttributes" $chartConfig }}
+    {{- end }}
+    {{- include "splunk-otel-collector.collectorConfigMapRelay" (dict "root" . "configMapName" $configMapName "chartConfig" ($chartConfig | toYaml) "managed" $remoteManagementConfigManaged) | nindent 4 }}
 {{- end }}
